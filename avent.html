@@ -399,6 +399,21 @@
     try { S.db.ref(BASE + '/stats/clics/' + S.src.replace(/[.#$\[\]\/]/g, '_')).transaction(function (c) { return (c || 0) + 1; }); } catch (e) {}
   }
 
+  // ── Code unique + appareil (fonctions Firebase) ────────────────────────────────────────────────
+  var FN_URL = 'https://europe-west1-cooperation-familiale.cloudfunctions.net/';
+  function devId() {
+    try {
+      var d = localStorage.getItem('sfm_dev_id');
+      if (!d || d.length < 16) { d = (window.crypto && crypto.randomUUID) ? crypto.randomUUID().replace(/-/g, '') : (rid(12) + Date.now().toString(36) + rid(12)); localStorage.setItem('sfm_dev_id', d); }
+      return d;
+    } catch (e) { return rid(24); }
+  }
+  function callFn(name, body) {
+    var ctl = ('AbortController' in window) ? new AbortController() : null, to = ctl ? setTimeout(function () { ctl.abort(); }, 12000) : null;
+    return fetch(FN_URL + name, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { if (to) clearTimeout(to); return r.json(); });
+  }
+  var ERR_APPAREIL = 'Ce code est déjà utilisé sur un autre appareil. Un code ne marche que sur un seul appareil. Si tu as changé de téléphone, écris-nous pour le libérer.';
   // ── Accès ──────────────────────────────────────────────────────────────────────────────────────
   function grant(a) { S.access = a; ls('avent26_acces', JSON.stringify(a)); }
   function checkStored() {
@@ -409,7 +424,14 @@
         var e = r[0].val() || r[1].val(); if (e && e.active !== false) S.access = a; else ls('avent26_acces', null);
       }).catch(function () { S.access = a; });
     }
-    if (a.parcours === 'prospect' && a.email) {
+    if (a.parcours === 'prospect' && (a.code || a.cadeau)) {
+      return callFn('aventAcces', a.cadeau ? { cadeau: a.cadeau, device: devId() } : { code: a.code, device: devId() }).then(function (r) {
+        if (r && r.ok) { S.access = a; if (a.email) return S.db.ref(BASE + '/prospects/' + ekey(a.email)).once('value').then(function (sn) { S.prospect = sn.val(); }).catch(function () {}); }
+        else { ls('avent26_acces', null); if (r && r.err === 'appareil') S.lockMsg = ERR_APPAREIL; }
+      }).catch(function () { S.access = a; });
+    }
+    if (a.parcours === 'prospect' && a.email) { // ancien accès (code commun) : conservé tant que l’ancien code n’est pas désactivé
+      if (!S.cfg.codeHash) { ls('avent26_acces', null); return Promise.resolve(); }
       return S.db.ref(BASE + '/prospects/' + ekey(a.email)).once('value').then(function (sn) {
         var v = sn.val(); if (v && v.paye === true) { S.access = a; S.prospect = v; } else ls('avent26_acces', null);
       }).catch(function () { S.access = a; });
@@ -426,6 +448,21 @@
     });
   }
   function tryPaidCode(code, email, prenom) {
+    return callFn('aventAcces', { code: code, device: devId() }).then(function (r) {
+      if (r && r.ok) {
+        var mail = String(email || r.email || '').trim().toLowerCase(), pn = prenom || r.prenom || '';
+        return saveProspect({ email: mail, prenom: pn }, { paye: true, payeAt: iso(), via: 'code-unique' }).then(function (rec) {
+          grant({ parcours: 'prospect', email: mail, prenom: (rec && rec.prenom) || pn, code: String(code).trim() });
+          return true;
+        });
+      }
+      if (r && r.err === 'appareil') return 'appareil';
+      if (r && r.err === 'code_cadeau') return 'cadeau';
+      return legacyCode(code, email, prenom);
+    });
+  }
+  // Ancien code commun (acheteuses d’avant le code unique) : ne marche que tant qu’il n’a pas été désactivé dans le tableau de bord.
+  function legacyCode(code, email, prenom) {
     return codeHash(code).then(function (h) {
       if (!S.cfg.codeHash || h !== S.cfg.codeHash) return false;
       return saveProspect({ email: email, prenom: prenom }, { paye: true, payeAt: iso(), via: 'code' }).then(function (rec) {
@@ -513,7 +550,7 @@
     }
 
     if (open) {
-    h += '<div class="card"><h3>J’ai déjà payé</h3><p class="muted">Entre l’adresse mail utilisée pour le paiement et le code d’accès reçu par mail.</p>'
+    h += '<div class="card"><h3>J’ai déjà payé</h3><p class="muted">Entre ton adresse mail et ton code personnel (il s’affiche après le paiement et dans le mail de confirmation). Il ne marche que sur un seul appareil.</p>'
       + '<form id="fCode" novalidate><label class="f" for="cEmail">Ton adresse mail</label><input type="email" id="cEmail" autocomplete="email" inputmode="email" value="' + esc(k.email || '') + '">'
       + '<label class="f" for="cCode">Ton code d’accès</label><input type="text" id="cCode" autocapitalize="characters" autocomplete="off">'
       + '<div id="cMsg"></div><button class="btn" type="submit">Ouvrir mon calendrier</button></form></div>';
@@ -559,9 +596,12 @@
       var email = $('cEmail').value.trim(), code = $('cCode').value.trim(), msg = $('cMsg');
       if (!validEmail(email)) { msg.innerHTML = '<div class="msg err">Indique l’adresse mail utilisée pour le paiement.</div>'; return; }
       msg.innerHTML = '<div class="msg pulse">Vérification…</div>';
-      var p = code ? tryPaidCode(code, email, (S.known && S.known.prenom) || '') : Promise.resolve(false);
-      p.then(function (ok) { return ok || tryEmailPaid(email); }).then(function (ok) {
-        if (ok) { renderCalendar(); window.scrollTo(0, 0); } else msg.innerHTML = '<div class="msg err">Je ne retrouve pas ce paiement. Vérifie le code et l’adresse mail, ou écris-nous' + (S.cfg.contactMail ? ' à ' + esc(S.cfg.contactMail) : '') + '.</div>';
+      if (!code) { msg.innerHTML = '<div class="msg err">Entre ton code personnel.</div>'; return; }
+      tryPaidCode(code, email, (S.known && S.known.prenom) || '').then(function (ok) {
+        if (ok === true) { renderCalendar(); window.scrollTo(0, 0); }
+        else if (ok === 'appareil') msg.innerHTML = '<div class="msg err">' + ERR_APPAREIL + (S.cfg.contactMail ? ' ' + esc(S.cfg.contactMail) : '') + '</div>';
+        else if (ok === 'cadeau') msg.innerHTML = '<div class="msg err">Ce code sert à offrir le calendrier : envoie le lien du cadeau à ton amie.</div>';
+        else msg.innerHTML = '<div class="msg err">Je ne retrouve pas ce code. Vérifie-le (il ressemble à AB12C-D34EF), ou écris-nous' + (S.cfg.contactMail ? ' à ' + esc(S.cfg.contactMail) : '') + '.</div>';
       }).catch(function () { msg.innerHTML = '<div class="msg err">Vérification impossible pour le moment. Réessaie dans un instant.</div>'; });
     });
     if (fk) fk.addEventListener('submit', function (e) {
@@ -748,8 +788,8 @@
       h += '<div class="msg ok">Ton cadeau pour <b>' + esc(g.amie) + '</b> est préparé.</div>';
       if (!g.paye) {
         h += '<p style="margin-top:12px">Étape 1 : règle ' + esc(euro(c.prix)) + '.</p>' + (urlOk(url) ? '<a class="btn gold" href="' + esc(url) + '" target="_blank" rel="noopener">Payer ' + esc(euro(c.prix)) + '</a>' : '<div class="msg">Le paiement ouvre très bientôt.</div>')
-          + '<p style="margin-top:14px">Étape 2 : une fois payé, entre ici le code d’accès reçu par mail pour activer le cadeau.</p>'
-          + '<form id="fGiftCode" novalidate><input type="text" id="gCode" placeholder="Code d’accès" autocapitalize="characters" autocomplete="off"><div id="gCodeMsg"></div><button class="btn" type="submit">Activer le cadeau</button></form>';
+          + '<p style="margin-top:14px">Étape 2 : ton cadeau s’active tout seul après le paiement. Tu seras ramenée ici avec le lien à envoyer à ' + esc(g.amie) + '. Si tu n’as pas été ramenée, garde cette fenêtre ouverte et appuie sur le bouton.</p>'
+          + '<button class="btn" type="button" data-act="giftCheck">J’ai payé : activer le cadeau</button><div id="gCodeMsg"></div>';
       } else {
         var link = location.origin + location.pathname + '?cadeau=' + g.id;
         h += '<p style="margin-top:12px">C’est activé ! Envoie ce lien à ' + esc(g.amie) + ' :</p><input type="text" readonly id="gLink" value="' + esc(link) + '" onclick="this.select()">'
@@ -760,7 +800,7 @@
     }
     h += '</div></div>';
     $('modalHost').innerHTML = h; document.body.style.overflow = 'hidden';
-    var f = $('fGift'), fc = $('fGiftCode');
+    var f = $('fGift');
     if (f) f.addEventListener('submit', function (e) {
       e.preventDefault();
       var de = $('gDeNom').value.trim(), dm = $('gDeMail').value.trim(), am = $('gAmie').value.trim(), mg = $('gMsg').value.trim(), box = $('gMsgBox');
@@ -770,15 +810,6 @@
       var id = rid(10), rec = { deNom: de, deMail: dm.toLowerCase(), amie: am, message: mg.slice(0, 600), createdAt: iso(), paye: false, utilise: false };
       box.innerHTML = '<div class="msg pulse">Préparation…</div>';
       S.db.ref(BASE + '/cadeaux/' + id).set(rec).then(function () { S.giftDraft = Object.assign({ id: id }, rec); openGift(); }).catch(function () { box.innerHTML = '<div class="msg err">Impossible d’enregistrer pour le moment. Réessaie dans un instant.</div>'; });
-    });
-    if (fc) fc.addEventListener('submit', function (e) {
-      e.preventDefault();
-      var code = $('gCode').value.trim(), box = $('gCodeMsg'); if (!code) return;
-      box.innerHTML = '<div class="msg pulse">Vérification…</div>';
-      codeHash(code).then(function (hh) {
-        if (!S.cfg.codeHash || hh !== S.cfg.codeHash) { box.innerHTML = '<div class="msg err">Ce code n’est pas valide.</div>'; return; }
-        return S.db.ref(BASE + '/cadeaux/' + S.giftDraft.id).update({ paye: true, payeAt: iso() }).then(function () { S.giftDraft.paye = true; openGift(); });
-      }).catch(function () { box.innerHTML = '<div class="msg err">Vérification impossible pour le moment.</div>'; });
     });
   }
 
@@ -820,11 +851,14 @@
       if (!pr) { box.innerHTML = '<div class="msg err">Indique ton prénom.</div>'; return; }
       if (!validEmail(em)) { box.innerHTML = '<div class="msg err">Vérifie ton adresse mail.</div>'; return; }
       if (!$('uConsent').checked) { box.innerHTML = '<div class="msg err">Coche la case pour continuer.</div>'; return; }
-      saveProspect({ prenom: pr, email: em, consent: true }, { paye: true, payeAt: iso(), via: 'cadeau', cadeauId: S.gift.id }).then(function (rec) {
-        grant({ parcours: 'prospect', email: String(em).toLowerCase(), prenom: pr });
-        return S.db.ref(BASE + '/cadeaux/' + S.gift.id).update({ utilise: true, utiliseAt: iso(), amieMail: String(em).toLowerCase() });
-      }).then(function () { history.replaceState(null, '', location.pathname); renderCalendar(); window.scrollTo(0, 0); })
-        .catch(function () { box.innerHTML = '<div class="msg err">Impossible d’enregistrer pour le moment. Réessaie dans un instant.</div>'; });
+      box.innerHTML = '<div class="msg pulse">Un instant…</div>';
+      callFn('aventAcces', { cadeau: S.gift.id, device: devId() }).then(function (r) {
+        if (!r || !r.ok) { box.innerHTML = '<div class="msg err">' + (r && r.err === 'appareil' ? 'Ce cadeau a déjà été ouvert sur un autre appareil.' : 'Ce cadeau n’est pas disponible pour le moment.') + '</div>'; return null; }
+        return saveProspect({ prenom: pr, email: em, consent: true }, { paye: true, payeAt: iso(), via: 'cadeau', cadeauId: S.gift.id }).then(function (rec) {
+          grant({ parcours: 'prospect', email: String(em).toLowerCase(), prenom: pr, cadeau: S.gift.id });
+          return S.db.ref(BASE + '/cadeaux/' + S.gift.id).update({ utilise: true, utiliseAt: iso(), amieMail: String(em).toLowerCase() });
+        }).then(function () { history.replaceState(null, '', location.pathname); renderCalendar(); window.scrollTo(0, 0); });
+      }).catch(function () { box.innerHTML = '<div class="msg err">Impossible d’enregistrer pour le moment. Réessaie dans un instant.</div>'; });
     });
   }
 
@@ -848,6 +882,16 @@
     if (act === 'essai') { essaiActivate(t.getAttribute('data-app'), t); return; }
     if (act === 'copyEssai') { var el2 = t.getAttribute('data-link'); try { navigator.clipboard.writeText(el2); toast('Lien copié'); } catch (x) { toast('Copie impossible : ouvre l’appli puis ajoute-la à ton écran d’accueil.'); } return; }
     if (act === 'gift') { S.giftDraft = null; openGift(); return; }
+    if (act === 'giftCheck') {
+      var gb = $('gCodeMsg'); if (gb) gb.innerHTML = '<div class="msg pulse">Vérification…</div>';
+      S.db.ref(BASE + '/cadeaux/' + S.giftDraft.id + '/paye').once('value').then(function (sn) {
+        if (sn.val() === true) { S.giftDraft.paye = true; openGift(); }
+        else if (gb) gb.innerHTML = '<div class="msg">Je ne vois pas encore le paiement. Réessaie dans quelques secondes.</div>';
+      }).catch(function () { if (gb) gb.innerHTML = '<div class="msg err">Vérification impossible pour le moment.</div>'; });
+      return;
+    }
+    if (act === 'copyCode') { var cc = t.getAttribute('data-code'); try { navigator.clipboard.writeText(cc); toast('Code copié'); } catch (x) {} return; }
+    if (act === 'openMerci') { openFromMerci(t.getAttribute('data-code')); return; }
     if (act === 'share') { shareCount('bouton'); openShare(); return; }
     if (act === 'shareLog') { shareCount(t.getAttribute('data-k') || 'autre'); return; }
     if (act === 'shareNative') { shareCount('natif'); try { navigator.share({ title: 'Le calendrier de l’Avent des mamans', text: SHARE_TXT, url: shareLink() }).catch(function () {}); } catch (x) {} return; }
@@ -971,6 +1015,38 @@
   }, true);
   setTimeout(function () { try { if (npState() === 'on') npForeground(); npBadgeClear(); } catch (e) {} }, 1500);
 
+  // ── Page de remerciement : affiche le code unique (ou le lien du cadeau) ───────────────────────
+  function renderMerci(tries) {
+    var sid = String(Q.sid || '').replace(/[^A-Za-z0-9_-]/g, '');
+    var h = heroHtml('Merci pour ta confiance 🎄') + '<div class="wrap"><div class="card" id="merciBox"><h2>On prépare ton accès…</h2><div class="msg pulse">Vérification de ton paiement…</div></div>' + footerHtml() + '</div>';
+    $('app').innerHTML = h;
+    (function poll(n) {
+      fetch(FN_URL + 'aventMerci?sid=' + encodeURIComponent(sid)).then(function (r) { return r.json(); }).then(function (r) {
+        var b = $('merciBox'); if (!b) return;
+        if (r && r.ok) {
+          if (r.type === 'cadeau') {
+            var link = location.origin + location.pathname + '?cadeau=' + encodeURIComponent(r.giftId || '');
+            b.innerHTML = '<h2>Ton cadeau est activé 🎁</h2><p>Envoie ce lien à ton amie. Elle pourra l’ouvrir sur <b>un seul appareil</b>.</p>'
+              + '<input type="text" readonly id="gLink" value="' + esc(link) + '" onclick="this.select()"><button class="btn" data-act="copyGift" data-link="' + esc(link) + '">Copier le lien</button>'
+              + '<a class="btn line" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent('Je t’offre le calendrier de l’Avent des mamans 🎄 ' + link) + '">Envoyer par WhatsApp</a>';
+          } else {
+            b.innerHTML = '<h2>Merci' + (r.prenom ? ' ' + esc(r.prenom) : '') + ' ! Voici ton code personnel</h2><div class="avcode" style="font-size:30px;letter-spacing:3px;text-align:center;margin:12px 0;font-weight:700">' + esc(r.code) + '</div>'
+              + '<p>Note-le ou prends une capture d’écran : tu en auras besoin pour rouvrir ton calendrier. Il ne marche que sur <b>un seul appareil</b>.</p>'
+              + '<button class="btn gold" data-act="openMerci" data-code="' + esc(r.code) + '">Ouvrir mon calendrier</button><button class="btn line" data-act="copyCode" data-code="' + esc(r.code) + '">Copier mon code</button>';
+          }
+          return;
+        }
+        if (n < 14) setTimeout(function () { poll(n + 1); }, 1500);
+        else b.innerHTML = '<h2>Ton paiement est bien reçu</h2><p>Ton code arrive dans quelques instants. Reviens sur cette page dans une minute, ou écris-nous' + (S.cfg.contactMail ? ' à ' + esc(S.cfg.contactMail) : '') + '.</p>';
+      }).catch(function () { if (n < 14) setTimeout(function () { poll(n + 1); }, 2000); });
+    })(0);
+  }
+  function openFromMerci(code) {
+    tryPaidCode(code, '', '').then(function (ok) {
+      if (ok === true) { history.replaceState(null, '', location.pathname); renderCalendar(); window.scrollTo(0, 0); }
+      else toast(ok === 'appareil' ? 'Ce code est déjà utilisé sur un autre appareil.' : 'Impossible d’ouvrir pour le moment.');
+    }).catch(function () { toast('Impossible d’ouvrir pour le moment.'); });
+  }
   function boot() {
     try { fete(); } catch (e) {}
     try { S.done = JSON.parse(ls('avent26_done') || '{}') || {}; } catch (e) { S.done = {}; }
@@ -992,7 +1068,7 @@
       if (Q.email && validEmail(Q.email) && S.db && !S.preview) {
         S.known = { prenom: Q.prenom || '', email: Q.email, tel: Q.tel || '' };
         return saveProspect({ prenom: Q.prenom || '', email: Q.email, tel: Q.tel || '' }, { viaLien: true }).then(function (rec) {
-          if (rec) { S.prospect = rec; if (rec.paye === true && !S.access) grant({ parcours: 'prospect', email: rec.email, prenom: rec.prenom || Q.prenom || '' }); }
+          if (rec) { S.prospect = rec; }
         }).catch(function () {});
       }
     }).then(function () {
@@ -1004,7 +1080,9 @@
       if (S.access && (S.preview || calOuvert())) { renderCalendar(); return; }
       if (Q.cadeau && S.gift) { renderGiftReceived(S.giftData ? S.gift : null); return; }
       if (Q.merci) S.merci = true;
+      if (Q.sid && Q.merci && !S.access) { renderMerci(); return; }
       renderLanding();
+      if (S.lockMsg) { var lm = $('cMsg'); if (lm) lm.innerHTML = '<div class="msg err">' + S.lockMsg + (S.cfg.contactMail ? ' ' + esc(S.cfg.contactMail) : '') + '</div>'; }
       if (S.merci) { var c = $('cCode'); if (c) { c.scrollIntoView({ block: 'center' }); } }
     }).catch(function () {
       $('app').innerHTML = '<div class="wrap" style="padding-top:60px"><div class="msg err">Le calendrier ne peut pas s’afficher pour le moment. Vérifie ta connexion et recharge la page.</div></div>';
