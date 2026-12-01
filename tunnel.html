@@ -1341,10 +1341,11 @@ function tMail(ev,v){
 // Le paiement et le numéro unique sont gérés par les fonctions Cloud (carteCommande, carteMerci…) : jamais dans cette page.
 // ═══════════════════════════════════════════════════════════════════════════════════
 var CCFN='https://europe-west1-cooperation-familiale.cloudfunctions.net/';
-var CC={cfg:null,occ:null,oid:'',step:1,montant:50,libre:false,libreVal:'',pour:'',de:'',occTxt:'',msgSel:'',msgPerso:'',rSel:'',rPerso:'',format:'pdf',nom:'',email:'',tel:'',adresse:'',consent:false,busy:false,err:'',leadId:'',imgs:{},view:'recto',card:null,fontsOk:false};
+var CC={cfg:null,occ:null,oid:'',exp:'',deAuto:false,step:1,montant:50,libre:false,libreVal:'',pour:'',de:'',occTxt:'',msgSel:'',msgPerso:'',rSel:'',rPerso:'',format:'pdf',nom:'',email:'',tel:'',adresse:'',consent:false,busy:false,err:'',leadId:'',imgs:{},view:'recto',card:null,fontsOk:false};
 // Emplacements des champs sur la carte (image de 1537 × 1024 px ; mis à l'échelle si l'image est plus petite ou plus grande)
 var CC_LAYOUT={w:1537,pour:{x:620,y:296,max:480},de:{x:682,y:349,max:420},occ:{x:582,y:403,max:520},valid:{x:722,y:457,max:380},mot:{x:505,y:[553,586],max:600,size:30},badge:{x:1290,y:430,r:112},num:{x:60,y:984},ink:'#4B4037',gold:'#9A7640',rec:{cx:768,y1:556,y2:[536,580],max:860,size:52,ink:'#5B4B35'}};
-var CC_RECTO_DEF=['Un cadeau pour te reconnecter à toi, durablement','Prends du temps pour toi, tu le mérites','Offre-toi de l\u2019énergie et de la douceur','Pour que tu te sentes bien, dans ton corps comme dans ta tête'];
+var CC_RECTO_DEF=["Prendre soin de toi est un acte d’amour.", "Un acte d’amour, pour toi.", "Le plus beau des cadeaux : prendre soin de toi.", "Parce que tu mérites autant d’amour que tu en donnes.", "Tu comptes.", "Tu es précieuse.", "Respire. C’est pour toi.", "Ton bien-être n’est pas un luxe.", "Pour toi, avec tout mon amour.", "Parce que tu es importante.", "Un cadeau pour te reconnecter à toi, durablement"];
+var CC_EXP_DEF=[{"id": "soi", "nom": "Moi-même (je m’offre ce cadeau)", "de": "Moi-même", "phrases": ["Parce que je suis la personne la plus importante de ma vie.", "Aujourd’hui, je me choisis. Et je ne m’excuse pas.", "Un acte d’amour, de moi à moi.", "Je prends soin de moi comme je prends soin des autres.", "Je m’offre ce que je donne aux autres sans compter : du temps, de l’attention, de la douceur.", "Je me donne la permission de passer en premier, pour une fois."]}, {"id": "conjoint", "nom": "Son/sa partenaire de vie", "de": "Ton mari", "phrases": ["Parce que tu mérites de prendre soin de toi autant que tu prends soin de nous.", "Tu penses toujours à tout le monde. Cette fois, c’est à toi qu’on pense.", "Merci d’être le cœur de notre maison. Ce cadeau, c’est pour que ton cœur à toi soit bien aussi.", "Prends ce temps pour toi, je m’occupe du reste. Avec tout mon amour.", "Tu es la maman de nos enfants, et tu es aussi toi. Ce cadeau est pour toi."]}, {"id": "enfants", "nom": "Ses enfants", "de": "Tes enfants", "phrases": ["Maman, on t’aime. Prends soin de toi comme tu prends soin de nous.", "Maman, tu as le droit de te reposer, toi aussi.", "De la part de tes enfants : tu es la meilleure maman, et tu mérites le meilleur.", "Parce que tu fais tout pour nous, c’est notre tour de faire quelque chose pour toi."]}, {"id": "amie", "nom": "Une amie ou une sœur", "de": "Ton amie", "phrases": ["Parce que tu es toujours là pour les autres, je voulais être là pour toi.", "Pour toi qui donnes sans compter : à ton tour de recevoir.", "Tu es précieuse. Ce cadeau est là pour te le rappeler.", "Je t’aime fort. Prends soin de toi, vraiment."]}, {"id": "enfant", "nom": "Son enfant", "de": "Ton enfant", "phrases": ["Maman, tu m’as tant donné. Aujourd’hui, je t’offre du temps pour toi."]}, {"id": "parent", "nom": "Son parent", "de": "Ton parent", "phrases": ["Ma chérie, n’oublie pas de passer en premier, de temps en temps. Je suis fière de toi."]}, {"id": "jeunemaman", "nom": "Pour une jeune maman", "de": "", "phrases": ["Tu as donné la vie. Maintenant, prends soin de la femme que tu es devenue.", "Tu as pris soin de tout le monde. Il est temps qu’on prenne soin de toi."]}, {"id": "collectif", "nom": "Cadeau collectif (famille, amies, collègues)", "de": "Tous ceux qui t’aiment", "phrases": ["De la part de toutes celles et ceux qui t’aiment : tu comptes énormément.", "Un cadeau de nous tous, pour que tu te sentes aussi bien que tu nous fais nous sentir."]}];
 var CC_MSG_DEF=['Joyeux Noël ! Prends un moment rien que pour toi.','Un cadeau pour que tu prennes soin de toi, tout simplement.','Parce que tu mérites de te sentir bien, dans ton corps comme dans ta tête.','Offre-toi du temps, de l’énergie et de la douceur.','Avec tout mon amour, pour que tu te retrouves.','Pour que la nouvelle année commence tout en douceur et en énergie.'];
 function ccEuro(n){n=Number(n)||0;return n.toLocaleString('fr-FR',{minimumFractionDigits:n%1?2:0,maximumFractionDigits:2})+' €'}
 function ccFetch(name,body,get){
@@ -1354,9 +1355,14 @@ function ccFetch(name,body,get){
 function ccPresets(){var m=(CC.cfg&&CC.cfg.montants)||[50,100,200];m=m.map(function(x){return parseInt(x,10)}).filter(function(x){return x>0});return m.length?m:[50,100,200]}
 function ccLibre(){var l=(CC.cfg&&CC.cfg.libre)||{};return {actif:l.actif!==false,min:parseInt(l.min,10)||201,max:parseInt(l.max,10)||1000}}
 function ccMsgs(){var l=(CC.occ&&CC.occ.messages)||[];l=Array.isArray(l)?l:String(l).split('\n');l=l.map(function(x){return String(x).trim()}).filter(Boolean);return l.length?l:CC_MSG_DEF}
-function ccRPhrases(){var l=(CC.occ&&CC.occ.rectoPhrases)||[];l=Array.isArray(l)?l:String(l).split('\n');l=l.map(function(x){return String(x).trim()}).filter(Boolean);return l.length?l:CC_RECTO_DEF}
+function ccLines(l){l=l||[];l=Array.isArray(l)?l:(typeof l==='object'?Object.keys(l).map(function(k){return l[k]}):String(l).split('\n'));return l.map(function(x){return String(x).trim()}).filter(Boolean)}
+function ccExps(){var e=CC.cfg&&CC.cfg.expediteurs,l;if(e&&(Array.isArray(e)?e.length:Object.keys(e).length)){l=(Array.isArray(e)?e:Object.keys(e).map(function(k){return e[k]})).filter(function(x){return x&&x.nom})}else l=CC_EXP_DEF;return l.filter(function(x){return x.actif!==false}).map(function(x,i){return {id:String(x.id||('e'+i)),nom:String(x.nom),de:String(x.de||''),phrases:ccLines(x.phrases)}})}
+function ccExpCur(){var l=ccExps(),i;for(i=0;i<l.length;i++)if(l[i].id===CC.exp)return l[i];return null}
+function ccROcc(){var l=ccLines(CC.occ&&CC.occ.rectoPhrases);return l.length?l:CC_RECTO_DEF}
+function ccRSplit(){var x=ccExpCur(),mine=x?x.phrases:[],oc=ccROcc().filter(function(p){return mine.indexOf(p)<0});return {mine:mine,other:oc}}
+function ccRPhrases(){var s=ccRSplit();return s.mine.concat(s.other)}
 function ccRMessage(){var v=CC.rSel==='__perso'?CC.rPerso.trim():CC.rSel;return v||ccRPhrases()[0]}
-function ccMessage(){return CC.msgSel==='__perso'?CC.msgPerso.trim():CC.msgSel}
+function ccMessage(){return CC.msgPerso.trim()}
 function ccMontantVal(){return CC.libre?parseInt(CC.libreVal,10)||0:CC.montant}
 function ccImpr(){var i=(CC.cfg&&CC.cfg.imprimee)||{};return {actif:i.actif===true,sup:parseFloat(i.supplement)||0,txt:i.libelle||'Une carte imprimée, envoyée chez toi ou chez la personne'}}
 function ccTotal(){return ccMontantVal()+(CC.format==='imprimee'?ccImpr().sup:0)}
@@ -1366,6 +1372,7 @@ function ccStyle(){
   if(document.getElementById('ccStyle'))return;var s=document.createElement('style');s.id='ccStyle';
   s.textContent='.cc-wrap{max-width:640px}.cc-hero{text-align:center;margin:6px 0 16px}.cc-hero h1{font-size:clamp(26px,7vw,36px);color:var(--green);font-weight:600;line-height:1.1;text-wrap:balance}.cc-hero p{margin-top:10px;font-size:15.5px;text-wrap:balance}'
   +'.cc-card{width:100%;display:block;border-radius:14px;box-shadow:0 8px 28px rgba(110,70,50,.18);background:#fff}.cc-tabs{display:flex;gap:6px;margin:10px 0 0}.cc-tabs button{flex:1;border:1.5px solid var(--border);background:#fff;border-radius:999px;padding:7px;font-family:inherit;font-weight:700;font-size:12.5px;color:var(--muted);cursor:pointer}.cc-tabs button.on{border-color:var(--green);background:var(--chip);color:var(--green)}'
+  +'.cc-exps{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 4px}.cc-exp{border:1.5px solid var(--border);background:#fff;border-radius:20px;padding:9px 14px;font-size:14px;font-weight:600;color:var(--green);cursor:pointer;font-family:inherit}.cc-exp.sel{border-color:var(--green);background:var(--chip)}'
   +'.cc-amts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:6px 0 10px}.cc-amt{border:1.5px solid var(--border);background:#fff;border-radius:14px;padding:14px 6px;font-family:Fraunces,serif;font-size:22px;font-weight:600;color:var(--green);cursor:pointer;text-align:center}.cc-amt.sel{border-color:var(--green);background:var(--chip)}.cc-amt.full{grid-column:1/-1;font-size:16px;font-family:inherit;font-weight:700;padding:12px}'
   +'.cc-tot{display:flex;justify-content:space-between;align-items:baseline;margin-top:14px;padding-top:12px;border-top:1px dashed var(--border);font-weight:700}.cc-tot b{font-family:Fraunces,serif;font-size:24px;color:var(--green)}'
   +'.cc-code{font-family:"Courier New",monospace;font-size:20px;letter-spacing:2px;font-weight:700;color:var(--green);background:var(--chip);border-radius:12px;padding:12px;text-align:center;margin:10px 0}.cc-acts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}.cc-acts .btn{margin-top:0}.cc-sm{font-size:12.5px;color:var(--muted);text-align:center;margin-top:10px}'
@@ -1446,16 +1453,15 @@ function ccRender(keep){
     if(CC.libre)h+='<label class="f">Montant en euros</label><input class="in" id="cc-libre" type="number" inputmode="numeric" min="'+l.min+'" max="'+l.max+'" step="1" value="'+esc(CC.libreVal)+'" oninput="CC.libreVal=this.value;ccTot()" placeholder="Ex : 250">';
     h+='<div class="err" id="err"'+(CC.err?' style="display:block"':'')+'>'+esc(CC.err)+'</div><button class="btn" onclick="ccTo(2)">Continuer</button>';
   }else if(CC.step===2){
-    var imp=ccImpr(),ms=ccMsgs(),rp=ccRPhrases();if(!CC.rSel)CC.rSel=rp[0];
+    var imp=ccImpr(),rp=ccRPhrases();if(!CC.rSel)CC.rSel=rp[0];
     h+='<h2>Personnalise ta carte</h2><p class="hint">Tu vois la carte se remplir juste au-dessus.</p>'
+     +'<label class="f">Qui offre cette carte ? <span style="text-transform:none;font-weight:500">(pour te proposer des phrases adaptées)</span></label><div class="cc-exps">'+ccExps().map(function(x){return '<button type="button" class="cc-exp'+(CC.exp===x.id?' sel':'')+'" onclick="ccExpPick(\''+x.id.replace(/[^A-Za-z0-9_-]/g,'')+'\')">'+esc(x.nom)+'</button>'}).join('')+'</div>'
      +'<label class="f">Offerte à</label><input class="in" id="cc-pour" maxlength="40" value="'+esc(CC.pour)+'" oninput="CC.pour=this.value;ccView(\'verso\')" placeholder="Prénom de la personne">'
-     +'<label class="f">De la part de</label><input class="in" id="cc-de" maxlength="40" value="'+esc(CC.de)+'" oninput="CC.de=this.value;ccView(\'verso\')" placeholder="Ton prénom (ou « ses enfants », « Papa et Maman »…)">'
+     +'<label class="f">De la part de</label><input class="in" id="cc-de" maxlength="40" value="'+esc(CC.de)+'" oninput="CC.de=this.value;CC.deAuto=false;ccView(\'verso\')" placeholder="Ton prénom (ou « ses enfants », « Papa et Maman »…)">'
      +'<label class="f">Pour (l’occasion)</label><input class="in" id="cc-occ" maxlength="40" value="'+esc(CC.occTxt)+'" oninput="CC.occTxt=this.value;ccView(\'verso\')">'
-     +'<label class="f">La phrase sur le devant de la carte</label><select class="in" id="cc-rmsg" onchange="ccRPick(this.value)">'+rp.map(function(x,ix){return '<option value="'+ix+'"'+(CC.rSel===x?' selected':'')+'>'+esc(x)+'</option>'}).join('')+'<option value="__perso"'+(CC.rSel==='__perso'?' selected':'')+'>✍️ Écrire ma propre phrase</option></select>'
-     +'<div id="cc-rperso"'+(CC.rSel==='__perso'?'':' style="display:none"')+'><input class="in" id="cc-rp" maxlength="70" style="margin-top:8px" placeholder="Ta phrase (70 caractères maximum)" value="'+esc(CC.rPerso)+'" oninput="CC.rPerso=this.value;ccView(\'recto\')"></div>'
-     +'<label class="f">Un petit mot au dos <span style="text-transform:none;font-weight:500">(facultatif)</span></label><select class="in" id="cc-msg" onchange="ccMsgPick(this.value)"><option value="">Pas de petit mot</option>'
-     +ms.map(function(x,ix){return '<option value="'+ix+'"'+(CC.msgSel===x?' selected':'')+'>'+esc(x)+'</option>'}).join('')+'<option value="__perso"'+(CC.msgSel==='__perso'?' selected':'')+'>✍️ Écrire mon propre message</option></select>'
-     +'<div id="cc-perso"'+(CC.msgSel==='__perso'?'':' style="display:none"')+'><textarea class="in" id="cc-mp" maxlength="110" style="margin-top:8px" placeholder="Ton message (110 caractères maximum)" oninput="CC.msgPerso=this.value;ccView(\'verso\')">'+esc(CC.msgPerso)+'</textarea></div>';
+     +'<label class="f">La phrase sur le devant de la carte</label><select class="in" id="cc-rmsg" onchange="ccRPick(this.value)">'+ccRSelOpts()+'<option value="__perso"'+(CC.rSel==='__perso'?' selected':'')+'>✍️ Écrire ma propre phrase</option></select>'
+     +'<div id="cc-rperso"'+(CC.rSel==='__perso'?'':' style="display:none"')+'><input class="in" id="cc-rp" maxlength="130" style="margin-top:8px" placeholder="Ta phrase (130 caractères maximum)" value="'+esc(CC.rPerso)+'" oninput="CC.rPerso=this.value;ccView(\'recto\')"></div>'
+     +'<label class="f">Ton message personnalisé au dos de la carte <span style="text-transform:none;font-weight:500">(facultatif)</span></label><textarea class="in" id="cc-mp" maxlength="110" rows="3" placeholder="Écris ici ton propre message (110 caractères maximum)" oninput="CC.msgPerso=this.value;ccView(\'verso\')">'+esc(CC.msgPerso)+'</textarea>';
     if(imp.actif)h+='<label class="f">Comment la recevoir ?</label>'
      +'<button type="button" class="offre'+(CC.format==='pdf'?' sel':'')+'" onclick="CC.format=\'pdf\';ccRender(true)"><span class="dot"></span><span><div class="t">Carte à imprimer chez moi</div><div class="d">Reçue tout de suite, après le paiement</div></span><span class="p">incluse</span></button>'
      +'<button type="button" class="offre'+(CC.format==='imprimee'?' sel':'')+'" onclick="CC.format=\'imprimee\';ccRender(true)"><span class="dot"></span><span><div class="t">Carte imprimée</div><div class="d">'+esc(imp.txt)+'</div></span><span class="p">+'+ccEuro(imp.sup)+'</span></button>'
@@ -1477,6 +1483,17 @@ function ccRender(keep){
 function ccTot(){}
 function ccPick(m){CC.libre=false;CC.montant=m;CC.err='';ccRender(true)}
 function ccPickLibre(){CC.libre=true;CC.err='';ccRender(true);var e=document.getElementById('cc-libre');if(e)e.focus()}
+function ccRSelOpts(){
+  var sp=ccRSplit(),ex=ccExpCur(),i=0;function opt(x){var o='<option value="'+i+'"'+(CC.rSel===x?' selected':'')+'>'+esc(x)+'</option>';i++;return o}
+  if(!ex||!sp.mine.length)return sp.other.map(opt).join('');
+  return '<optgroup label="'+esc('Pour « '+ex.nom+' »')+'">'+sp.mine.map(opt).join('')+'</optgroup>'+(sp.other.length?'<optgroup label="Autres idées">'+sp.other.map(opt).join('')+'</optgroup>':'');
+}
+function ccExpPick(id){
+  var same=CC.exp===id;CC.exp=same?'':id;var x=ccExpCur();
+  if(x&&(!CC.de.trim()||CC.deAuto)&&x.de){CC.de=x.de;CC.deAuto=true}else if(!x&&CC.deAuto){CC.de='';CC.deAuto=false}
+  if(CC.rSel!=='__perso')CC.rSel=ccRPhrases()[0];
+  ccRender(true);ccView('recto');
+}
 function ccRPick(v){
   if(v==='__perso'){CC.rSel='__perso'}else{CC.rSel=ccRPhrases()[parseInt(v,10)]||ccRPhrases()[0]}
   var p=document.getElementById('cc-rperso');if(p)p.style.display=CC.rSel==='__perso'?'block':'none';ccView('recto');
@@ -1509,7 +1526,7 @@ function ccPay(){
   if(Q.get('utm_campaign'))lead.campagne=Q.get('utm_campaign');
   db.ref('acquisition/leads/'+CC.leadId).set(lead).catch(function(){}).then(function(){
     try{localStorage.setItem('sfm_tunnel_lead',JSON.stringify({id:CC.leadId,f:FID,at:Date.now(),c:''}))}catch(e){}
-    return ccFetch('carteCommande',{occasion:CC.oid,montant:montant,pour:CC.pour,de:CC.de,occTxt:CC.occTxt,message:ccMessage(),recto:ccRMessage(),format:CC.format,adresse:CC.adresse,nom:CC.nom,email:CC.email,tel:CC.tel,leadId:CC.leadId});
+    return ccFetch('carteCommande',{occasion:CC.oid,montant:montant,pour:CC.pour,de:CC.de,occTxt:CC.occTxt,message:ccMessage(),recto:ccRMessage(),exp:(ccExpCur()||{}).nom||'',format:CC.format,adresse:CC.adresse,nom:CC.nom,email:CC.email,tel:CC.tel,leadId:CC.leadId});
   }).then(function(r){
     if(r&&r.ok&&r.url){location.href=r.url;return}
     CC.busy=false;CC.err=({fermee:'Les cartes cadeaux ne sont pas disponibles pour le moment.',montant:'Ce montant n’est pas disponible.',occasion:'Cette occasion n’est pas disponible.',email:'Cette adresse e-mail ne semble pas valide.',nom:'Merci d’indiquer ton nom.'})[r&&r.err]||'Un souci est survenu. Réessaie dans un instant.';ccRender(true);
