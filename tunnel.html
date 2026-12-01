@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>co-NAÎTRE — Ton inscription</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=Karla:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=Karla:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Cormorant+Garamond:ital,wght@0,600;1,600&display=swap">
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-database-compat.js"></script>
 <style>
@@ -367,6 +367,7 @@ function init(){
   if(FID==='rituel'&&!FLYER)FLYER=RITUEL_IMG; // visuel par défaut (remplaçable depuis le tableau de bord)
   try{firebase.initializeApp(FB_CONFIG);db=firebase.database()}catch(e){}
   if(!Q.get('f')&&(Q.get('index')||location.protocol==='file:')){tIndex();return}
+  if(/^carte/.test(FID)){ccStart();return} // 🎁 tunnels cartes cadeaux (carte_noel, carte_anniversaire…)
   var fallback=function(){F=DEFAULT_FUNNELS[FID]||DEFAULT_FUNNELS.desvres;if(F.type==='appel'||F.type==='vente'){eStart();return}render()};
   if(!db){fallback();return}
   db.ref('acquisition/funnels/'+FID).once('value').then(function(sn){
@@ -1018,7 +1019,7 @@ function eVente(keep){
      +(F.sansContrat?'':'<label class="f">Adresse postale</label><input class="in" id="e-adr" autocomplete="street-address" placeholder="N°, rue, code postal, ville" value="'+esc(ES.adresse)+'">')
      +((F.sansContrat&&F.contrat)?'<details class="e-ctr"><summary>📄 Lire le contrat <small>(facultatif)</small></summary><div class="e-ctr-t">'+esc(eContractText(true))+'</div></details>':'')
      +(F.sansContrat?'<label class="chk" style="margin-top:12px"><input type="checkbox" id="e-cgv"'+(ES.accept?' checked':'')+'><span>'+esc(F.cgvTexte||(F.contrat?'Je reconnais avoir pu consulter le contrat et j’en accepte les conditions.':'J’ai lu et j’accepte les conditions de vente.'))+(F.cgvUrl?' <a href="'+esc(F.cgvUrl)+'" target="_blank" rel="noopener">Lire</a>':'')+'</span></label>':'')
-     +'<div class="err" id="err"'+(ES.err?' style="display:block"':'')+'>'+esc(ES.err)+'</div><button class="btn" onclick="eVenteInfos()">'+(F.sansContrat?(((F.offres&&F.offres[ES.offre])||{}).lien?'Continuer vers le paiement':'Valider ma demande'):'Lire mon contrat')+'</button>'+(perso?'':'<button class="btn ghost" onclick="ES.step=\'offre\';eRender()">Retour</button>');
+     +ccBox()+'<div class="err" id="err"'+(ES.err?' style="display:block"':'')+'>'+esc(ES.err)+'</div><button class="btn" onclick="eVenteInfos()">'+(F.sansContrat?(((F.offres&&F.offres[ES.offre])||{}).lien?'Continuer vers le paiement':'Valider ma demande'):'Lire mon contrat')+'</button>'+(perso?'':'<button class="btn ghost" onclick="ES.step=\'offre\';eRender()">Retour</button>');
   }else{
     h+='<h2>Ton contrat</h2><p class="hint">Formule : <b>'+esc(o.label||'')+'</b> · '+esc(ePrix(o))+'</p>'
      +'<p class="hint">Lis ton contrat, puis signe en bas de page'+(o.lien?'. Tu seras ensuite dirigée vers le paiement sécurisé.':'.')+'</p>'
@@ -1049,7 +1050,7 @@ function eAchat(){
   var u={status:o.lien?'paiement_ouvert':'nouveau',updatedAt:now,offreId:ES.offre,offreLabel:o.label||'',offrePrix:ePrix(o),nom:ES.nom,email:ES.email,telephone:ES.tel,cgvAccepte:true,cgvAt:now,vu:false};
   var go=function(){
     try{localStorage.setItem('sfm_tunnel_lead',JSON.stringify({id:id,f:FID,at:Date.now(),c:''}))}catch(e){}
-    if(o.lien){location.href=o.lien+(o.lien.indexOf('?')<0?'?':'&')+'prefilled_email='+encodeURIComponent(ES.email)+'&client_reference_id='+encodeURIComponent(id)}
+    if(o.lien){ePayGo(o,id)}
     else{ES.busy=false;ES.step='fin';eFin(false)}
   };
   if(!db||!id){ES.busy=false;ES.err='Connexion indisponible, réessaie dans un instant.';return eRender(true)}
@@ -1095,7 +1096,7 @@ function eAfterSigned(){
     try{localStorage.setItem('sfm_tunnel_lead',JSON.stringify({id:id,f:FID,at:Date.now(),c:ES.cid||''}))}catch(e){}
     return Promise.race([tMail('signe',{leadId:id,nom:ES.nom,email:ES.email,tel:ES.tel,offre:o.label,prix:ePrix(o)}),new Promise(function(r){setTimeout(r,2000)})]);
   }).then(function(){
-    if(o.lien){location.href=o.lien+(o.lien.indexOf('?')<0?'?':'&')+'prefilled_email='+encodeURIComponent(ES.email)+'&client_reference_id='+encodeURIComponent(id)}
+    if(o.lien){ePayGo(o,id)}
     else{ES.busy=false;ES.step='fin';eFin(false)}
   }).catch(function(){ES.busy=false;ES.signedDone=false;ES.err='Un souci de connexion est survenu. Réessaie dans un instant.';eRender(true)});
 }
@@ -1127,7 +1128,7 @@ function eSign(){
     try{localStorage.setItem('sfm_tunnel_lead',JSON.stringify({id:id,f:FID,at:Date.now(),c:ES.cid||''}))}catch(e){}
     return Promise.race([tMail('signe',{leadId:id,nom:ES.nom,email:ES.email,tel:ES.tel,offre:o.label,prix:o.prix}),new Promise(function(r){setTimeout(r,2000)})]);
   }).then(function(){
-    if(o.lien){location.href=o.lien+(o.lien.indexOf('?')<0?'?':'&')+'prefilled_email='+encodeURIComponent(ES.email)+'&client_reference_id='+encodeURIComponent(id)}
+    if(o.lien){ePayGo(o,id)}
     else{ES.busy=false;ES.step='fin';eFin(false)}
   }).catch(function(){ES.busy=false;ES.err='Un souci de connexion est survenu. Réessaie dans un instant.';eRender(true)});
 }
@@ -1239,7 +1240,7 @@ var MAILCFG=null;
 var TPL_DEF={"lead": {"on": true, "sujet": "Ton inscription au challenge est validée 🌿", "corps": "Bonjour {{prenom}},\n\nTon inscription au challenge offert est bien validée 🌿\n\nJusqu'au {{fin_acces}} (21 jours), tu as un accès complet à mes 3 applications : co-NAÎTRE, co-NAÎTRE son foyer et co-NAÎTRE en mouvement. Tout est déjà ouvert pour toi, depuis un seul lien : {{lien_app_conaitre}}\n\nDans ton espace co-NAÎTRE, tu retrouves ton foyer et en mouvement. Garde bien cet e-mail : ce lien est le tien.\n\nIl te reste une dernière étape pour que je puisse t'accompagner : réserver ton Bilan Forme Santé offert avec moi (30 minutes, au moment qui t'arrange). Tu retrouves directement la page de réservation ici : {{lien_reprise}}\n\nAnaïs, ta coach"}, "rdv": {"on": true, "sujet": "Ton Bilan Forme Santé est réservé 🌿", "corps": "Bonjour {{prenom}},\n\nTon Bilan Forme Santé avec Anaïs est bien réservé 🌿\n\n{{carte_rdv}}\n\nTu peux dès maintenant me confirmer ta présence par WhatsApp au 06 37 24 28 74 (ou par SMS si tu n'utilises pas WhatsApp 😉) : {{lien_whatsapp}}\n\nAjoute le rendez-vous à ton agenda : {{lien_agenda}}\n\nEncore quelques détails pour optimiser notre appel toutes les deux (5 minutes, et tu verras le temps qu'il reste avant notre rendez-vous) : {{lien_salle}}\n\nTon guide de préparation à l'appel : {{lien_guide}}\n\nPrends 10 minutes pour répondre aux 6 questions du guide : elles me serviront de point de départ. À très vite !\n\nAnaïs, ta coach"}, "rdv_challenge": {"on": true, "sujet": "Inscription validée et Bilan confirmé 🌿", "corps": "Bonjour {{prenom}},\n\nTon inscription au challenge offert est validée, et ton Bilan Forme Santé avec Anaïs est confirmé.\n\n{{carte_rdv}}\n\nAprès notre appel, tu démarres ton mois de suivi personnalisé avec moi.\n\nTu peux dès maintenant me confirmer ta présence par WhatsApp au 06 37 24 28 74 (ou par SMS si tu n'utilises pas WhatsApp 😉) : {{lien_whatsapp}}\n\nAjoute le rendez-vous à ton agenda : {{lien_agenda}}\n\nEncore quelques détails pour optimiser notre appel toutes les deux (5 minutes, et tu verras le temps qu'il reste avant notre rendez-vous) : {{lien_salle}}\n\nTon guide de préparation à l'appel : {{lien_guide}}\n\nPrends 10 minutes pour répondre aux 6 questions du guide : elles me serviront de point de départ. À très vite !\n\nAnaïs, ta coach"}};
 function tFill(s,v){return String(s||'').replace(/\{\{(\w+)\}\}/g,function(m,k){return v[k]==null?'':v[k]})}
 // Mise en page « habillée co-NAÎTRE » (la même que dans le tableau de bord)
-var T_BTN={lien_app_conaitre:{t:'🌿 Ouvrir mon espace co-NAÎTRE',main:true},lien_reprise:{t:'📅 Réserver mon Bilan offert',main:true},lien_salle:{t:'✨ Préparons notre appel',main:true},lien_tunnel:{t:'Choisir mon créneau',main:true},lien_contrat:{t:'Voir et signer mon contrat',main:true},lien_whatsapp:{t:'💬 Confirmer sur WhatsApp',main:true},lien_visio:{t:'🎥 Rejoindre la visio',main:true},lien_agenda:{t:'📅 Ajouter à mon agenda',main:false},lien_guide:{t:'📘 Télécharger mon guide (PDF)',main:false}};
+var T_BTN={lien_app_conaitre:{t:'🌿 Ouvrir mon espace co-NAÎTRE',main:true},lien_reprise:{t:'📅 Réserver mon Bilan offert',main:true},lien_salle:{t:'✨ Préparons notre appel',main:true},lien_tunnel:{t:'Choisir mon créneau',main:true},lien_contrat:{t:'Voir et signer mon contrat',main:true},lien_whatsapp:{t:'💬 Confirmer sur WhatsApp',main:true},lien_visio:{t:'🎥 Rejoindre la visio',main:true},lien_agenda:{t:'📅 Ajouter à mon agenda',main:false},lien_guide:{t:'📘 Télécharger mon guide (PDF)',main:false},lien_carte:{t:'🎁 Voir et imprimer ma carte',main:true}};
 function tEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
 function tBtn(url,label,main){var st=main?'background:#3F5D46;color:#ffffff;border:2px solid #3F5D46;':'background:#ffffff;color:#3F5D46;border:2px solid #3F5D46;';return '<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:6px auto 14px"><tr><td align="center" style="border-radius:999px;'+(main?'background:#3F5D46':'background:#ffffff')+'"><a href="'+tEsc(url)+'" target="_blank" style="display:inline-block;'+st+'font-family:Karla,Arial,Helvetica,sans-serif;font-size:16px;font-weight:700;line-height:1.2;text-decoration:none;padding:14px 26px;border-radius:999px;text-align:center">'+tEsc(label)+'</a></td></tr></table>'}
 function tVisioInject(corps,v){corps=String(corps||'');if(!v||!v.lien_visio||/\{\{\s*lien_visio\s*\}\}/.test(corps))return corps;var P=corps.replace(/\r/g,'').split(/\n{2,}/),at=-1;for(var i=0;i<P.length;i++){if(/\{\{\s*(date_rdv|heure_rdv|carte_rdv)\s*\}\}/.test(P[i])){at=i;break}}if(at<0)at=0;P.splice(at+1,0,'Ton lien de visio (Google Meet) : {{lien_visio}}');return P.join('\n\n')}
@@ -1332,6 +1333,292 @@ function tMail(ev,v){
     }
     return Promise.all(jobs);
   }).catch(function(){return false});
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════════
+// 🎁 TUNNEL CARTES CADEAUX (adresse : tunnel.html?f=carte_<occasion>, par ex. ?f=carte_noel)
+// Configuration (tableau de bord → Marketing → Acquisition → 🎁 Cartes cadeaux) : acquisition/cartes_cadeaux/config
+// Le paiement et le numéro unique sont gérés par les fonctions Cloud (carteCommande, carteMerci…) : jamais dans cette page.
+// ═══════════════════════════════════════════════════════════════════════════════════
+var CCFN='https://europe-west1-cooperation-familiale.cloudfunctions.net/';
+var CC={cfg:null,occ:null,oid:'',step:1,montant:50,libre:false,libreVal:'',pour:'',de:'',occTxt:'',msgSel:'',msgPerso:'',format:'pdf',nom:'',email:'',tel:'',adresse:'',consent:false,busy:false,err:'',leadId:'',imgs:{},view:'verso',card:null,fontsOk:false};
+// Emplacements des champs sur la carte (image de 1537 × 1024 px ; mis à l'échelle si l'image est plus petite ou plus grande)
+var CC_LAYOUT={w:1537,pour:{x:620,y:296,max:480},de:{x:682,y:349,max:420},occ:{x:582,y:403,max:520},valid:{x:722,y:457,max:380},mot:{x:505,y:[553,586],max:600,size:30},badge:{x:1290,y:430,r:112},num:{x:60,y:984},ink:'#4B4037',gold:'#9A7640'};
+var CC_MSG_DEF=['Joyeux Noël ! Prends un moment rien que pour toi.','Un cadeau pour que tu prennes soin de toi, tout simplement.','Parce que tu mérites de te sentir bien, dans ton corps comme dans ta tête.','Offre-toi du temps, de l’énergie et de la douceur.','Avec tout mon amour, pour que tu te retrouves.','Pour que la nouvelle année commence tout en douceur et en énergie.'];
+function ccEuro(n){n=Number(n)||0;return n.toLocaleString('fr-FR',{minimumFractionDigits:n%1?2:0,maximumFractionDigits:2})+' €'}
+function ccFetch(name,body,get){
+  var o=get?{method:'GET'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})};
+  return fetch(CCFN+name+(get?'?'+new URLSearchParams(body).toString():''),o).then(function(r){return r.json()});
+}
+function ccPresets(){var m=(CC.cfg&&CC.cfg.montants)||[50,100,200];m=m.map(function(x){return parseInt(x,10)}).filter(function(x){return x>0});return m.length?m:[50,100,200]}
+function ccLibre(){var l=(CC.cfg&&CC.cfg.libre)||{};return {actif:l.actif!==false,min:parseInt(l.min,10)||201,max:parseInt(l.max,10)||1000}}
+function ccMsgs(){var l=(CC.occ&&CC.occ.messages)||[];l=Array.isArray(l)?l:String(l).split('\n');l=l.map(function(x){return String(x).trim()}).filter(Boolean);return l.length?l:CC_MSG_DEF}
+function ccMessage(){return CC.msgSel==='__perso'?CC.msgPerso.trim():CC.msgSel}
+function ccMontantVal(){return CC.libre?parseInt(CC.libreVal,10)||0:CC.montant}
+function ccImpr(){var i=(CC.cfg&&CC.cfg.imprimee)||{};return {actif:i.actif===true,sup:parseFloat(i.supplement)||0,txt:i.libelle||'Une carte imprimée, envoyée chez toi ou chez la personne'}}
+function ccTotal(){return ccMontantVal()+(CC.format==='imprimee'?ccImpr().sup:0)}
+function ccValid(){var m=ccMontantVal(),l=ccLibre();if(CC.libre)return m>=l.min&&m<=l.max;return ccPresets().indexOf(m)>=0}
+function ccFr(iso){try{return new Date(iso).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'})}catch(e){return ''}}
+function ccStyle(){
+  if(document.getElementById('ccStyle'))return;var s=document.createElement('style');s.id='ccStyle';
+  s.textContent='.cc-wrap{max-width:640px}.cc-hero{text-align:center;margin:6px 0 16px}.cc-hero h1{font-size:clamp(26px,7vw,36px);color:var(--green);font-weight:600;line-height:1.1;text-wrap:balance}.cc-hero p{margin-top:10px;font-size:15.5px;text-wrap:balance}'
+  +'.cc-card{width:100%;display:block;border-radius:14px;box-shadow:0 8px 28px rgba(110,70,50,.18);background:#fff}.cc-tabs{display:flex;gap:6px;margin:10px 0 0}.cc-tabs button{flex:1;border:1.5px solid var(--border);background:#fff;border-radius:999px;padding:7px;font-family:inherit;font-weight:700;font-size:12.5px;color:var(--muted);cursor:pointer}.cc-tabs button.on{border-color:var(--green);background:var(--chip);color:var(--green)}'
+  +'.cc-amts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:6px 0 10px}.cc-amt{border:1.5px solid var(--border);background:#fff;border-radius:14px;padding:14px 6px;font-family:Fraunces,serif;font-size:22px;font-weight:600;color:var(--green);cursor:pointer;text-align:center}.cc-amt.sel{border-color:var(--green);background:var(--chip)}.cc-amt.full{grid-column:1/-1;font-size:16px;font-family:inherit;font-weight:700;padding:12px}'
+  +'.cc-tot{display:flex;justify-content:space-between;align-items:baseline;margin-top:14px;padding-top:12px;border-top:1px dashed var(--border);font-weight:700}.cc-tot b{font-family:Fraunces,serif;font-size:24px;color:var(--green)}'
+  +'.cc-code{font-family:"Courier New",monospace;font-size:20px;letter-spacing:2px;font-weight:700;color:var(--green);background:var(--chip);border-radius:12px;padding:12px;text-align:center;margin:10px 0}.cc-acts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}.cc-acts .btn{margin-top:0}.cc-sm{font-size:12.5px;color:var(--muted);text-align:center;margin-top:10px}'
+  +'select.in{appearance:auto}textarea.in{min-height:78px;resize:vertical}';
+  document.head.appendChild(s);
+}
+function ccLoadFonts(){
+  if(CC.fontsOk||!document.fonts)return Promise.resolve();
+  return Promise.all([document.fonts.load('italic 600 30px "Cormorant Garamond"'),document.fonts.load('600 30px "Cormorant Garamond"')]).then(function(){CC.fontsOk=true}).catch(function(){});
+}
+function ccLoadImg(src){return new Promise(function(res){if(!src)return res(null);var i=new Image();i.onload=function(){res(i)};i.onerror=function(){res(null)};i.src=src})}
+function ccLoadImgs(){
+  var o=CC.occ||{},id=CC.oid;
+  var get=function(side){return db?db.ref('acquisition/cartes_cadeaux/media/'+id+'/'+side).once('value').then(function(sn){var v=sn.val();return v&&v.dataUrl?v.dataUrl:(o[side]||'')}).catch(function(){return o[side]||''}):Promise.resolve(o[side]||'')};
+  return Promise.all([get('recto'),get('verso')]).then(function(u){return Promise.all([ccLoadImg(u[0]),ccLoadImg(u[1])])}).then(function(r){CC.imgs={recto:r[0],verso:r[1]}});
+}
+// ── dessin de la carte (recto / verso) sur un canvas de la taille de l'image ──
+function ccFit(c,txt,font,size,maxW,min){do{c.font=font.replace('{s}',size);if(c.measureText(txt).width<=maxW||size<=(min||14))break;size-=1}while(true);return size}
+function ccWrap(c,txt,font,size,maxW,lines){
+  var words=String(txt).split(/\s+/).filter(Boolean);
+  for(var s=size;s>=18;s-=1){
+    c.font=font.replace('{s}',s);var out=[],cur='';
+    words.forEach(function(w){var t=cur?cur+' '+w:w;if(c.measureText(t).width<=maxW||!cur)cur=t;else{out.push(cur);cur=w}});
+    if(cur)out.push(cur);
+    if(out.length<=lines)return {lines:out,size:s};
+  }
+  return {lines:[txt],size:18};
+}
+function ccDraw(cv,side,d){
+  var img=CC.imgs[side];if(!img){cv.width=1537;cv.height=1024;var x0=cv.getContext('2d');x0.fillStyle='#F6E7DC';x0.fillRect(0,0,1537,1024);return}
+  cv.width=img.naturalWidth;cv.height=img.naturalHeight;
+  var c=cv.getContext('2d'),L=CC_LAYOUT,k=cv.width/L.w;c.drawImage(img,0,0);
+  if(side!=='verso')return;
+  c.textBaseline='alphabetic';c.textAlign='left';c.fillStyle=L.ink;
+  var F='italic 600 {s}px "Cormorant Garamond", Georgia, "Times New Roman", serif';
+  function put(f,txt){if(!txt)return;var s=ccFit(c,txt,F,Math.round(40*k),f.max*k,Math.round(20*k));c.font=F.replace('{s}',s);c.fillText(txt,f.x*k,f.y*k)}
+  put(L.pour,d.pour);put(L.de,d.de);put(L.occ,d.occTxt);put(L.valid,d.valid);
+  if(d.message){var w=ccWrap(c,d.message,F,Math.round(L.mot.size*k*1.1),L.mot.max*k,2);c.font=F.replace('{s}',w.size);w.lines.forEach(function(t,i){c.fillText(t,L.mot.x*k,L.mot.y[i]*k)})}
+  // montant (médaillon doré) et numéro
+  var b=L.badge;c.save();c.beginPath();c.arc(b.x*k,b.y*k,b.r*k,0,Math.PI*2);c.fillStyle='rgba(255,252,247,.78)';c.fill();c.lineWidth=3*k;c.strokeStyle='#C9A46A';c.stroke();c.restore();
+  c.textAlign='center';c.fillStyle=L.gold;c.font='600 '+Math.round(24*k)+'px "Cormorant Garamond", Georgia, serif';ls(c,Math.round(4*k)+'px');c.fillText('VALEUR',b.x*k,(b.y-34)*k);ls(c,'0px');
+  var ms=ccEuro(d.montant),sz=ccFit(c,ms,'600 {s}px "Cormorant Garamond", Georgia, serif',Math.round(78*k),b.r*1.55*k,20);c.font='600 '+sz+'px "Cormorant Garamond", Georgia, serif';c.fillText(ms,b.x*k,(b.y+32)*k);
+  c.textAlign='left';c.fillStyle=L.ink;c.font='600 '+Math.round(27*k)+'px "Cormorant Garamond", Georgia, serif';ls(c,Math.round(2*k)+'px');c.fillText('N° '+(d.code||'CC-XXXX-XXXX-XXXX'),L.num.x*k,L.num.y*k);ls(c,'0px');
+}
+function ls(c,v){try{c.letterSpacing=v}catch(e){}}
+function ccData(){
+  var v=CC.occ&&CC.occ.validiteTxt;var m=Math.max(1,parseInt(CC.cfg&&CC.cfg.validiteMois,10)||12),d=new Date();d.setMonth(d.getMonth()+m);
+  return {pour:CC.pour.trim(),de:CC.de.trim(),occTxt:CC.occTxt.trim(),message:ccMessage(),montant:ccMontantVal()||CC.montant,valid:CC.card?ccFr(CC.card.expireAt):ccFr(d),code:CC.card?CC.card.code:''};
+}
+function ccPreview(){
+  var cv=document.getElementById('ccCv');if(!cv)return;
+  ccLoadFonts().then(function(){ccDraw(cv,CC.view,ccData())});
+}
+function ccView(v){CC.view=v;var t=document.querySelectorAll('.cc-tabs button');for(var i=0;i<t.length;i++)t[i].className=t[i].getAttribute('data-v')===v?'on':'';ccPreview()}
+function ccHead(){return '<div class="e-top"><img src="'+LOGO+'" alt="co-NAÎTRE"><span>AVEC ANAÏS FERNET</span></div>'}
+function ccFoot(){return '<div class="foot">Paiement sécurisé par Stripe<b>co-NAÎTRE</b></div>'}
+function ccHero(){
+  var o=CC.occ||{};
+  return '<div class="cc-hero"><h1>'+esc(o.titre||('Offrir une carte cadeau '+(o.nom||'')))+'</h1><p>'+esc(o.intro||'Offre du temps pour prendre soin de soi. La carte se personnalise, puis tu la reçois tout de suite à imprimer.')+'</p></div>'
+   +'<canvas id="ccCv" class="cc-card" width="1537" height="1024"></canvas>'
+   +'<div class="cc-tabs"><button data-v="recto" onclick="ccView(\'recto\')"'+(CC.view==='recto'?' class="on"':'')+'>Recto</button><button data-v="verso" onclick="ccView(\'verso\')"'+(CC.view==='verso'?' class="on"':'')+'>Verso personnalisé</button></div>';
+}
+function ccRender(keep){
+  var h='<div class="wrap cc-wrap">'+ccHead()+ccHero()+'<div class="card" style="margin-top:16px">';
+  var n=3,i=CC.step;h+='<div class="steps">'+[1,2,3].map(function(x){return '<i class="'+(x<=i?'on':'')+'"></i>'}).join('')+'</div>';
+  if(CC.step===1){
+    h+='<h2>Choisis le montant</h2><p class="hint">Elle pourra l’utiliser pour tous les accompagnements et applications co-NAÎTRE, en une ou plusieurs fois.</p><div class="cc-amts">';
+    ccPresets().forEach(function(m){h+='<button type="button" class="cc-amt'+(!CC.libre&&CC.montant===m?' sel':'')+'" onclick="ccPick('+m+')">'+m+' €</button>'});
+    var l=ccLibre();if(l.actif)h+='<button type="button" class="cc-amt full'+(CC.libre?' sel':'')+'" onclick="ccPickLibre()">Autre montant (de '+l.min+' à '+l.max+' €)</button>';
+    h+='</div>';
+    if(CC.libre)h+='<label class="f">Montant en euros</label><input class="in" id="cc-libre" type="number" inputmode="numeric" min="'+l.min+'" max="'+l.max+'" step="1" value="'+esc(CC.libreVal)+'" oninput="CC.libreVal=this.value;ccTot()" placeholder="Ex : 250">';
+    h+='<div class="err" id="err"'+(CC.err?' style="display:block"':'')+'>'+esc(CC.err)+'</div><button class="btn" onclick="ccTo(2)">Continuer</button>';
+  }else if(CC.step===2){
+    var imp=ccImpr(),ms=ccMsgs();
+    h+='<h2>Personnalise ta carte</h2><p class="hint">Tu vois la carte se remplir juste au-dessus.</p>'
+     +'<label class="f">Offerte à</label><input class="in" id="cc-pour" maxlength="40" value="'+esc(CC.pour)+'" oninput="CC.pour=this.value;ccPreview()" placeholder="Prénom de la personne">'
+     +'<label class="f">De la part de</label><input class="in" id="cc-de" maxlength="40" value="'+esc(CC.de)+'" oninput="CC.de=this.value;ccPreview()" placeholder="Ton prénom (ou « ses enfants », « Papa et Maman »…)">'
+     +'<label class="f">Pour (l’occasion)</label><input class="in" id="cc-occ" maxlength="40" value="'+esc(CC.occTxt)+'" oninput="CC.occTxt=this.value;ccPreview()">'
+     +'<label class="f">Le petit mot</label><select class="in" id="cc-msg" onchange="ccMsgPick(this.value)"><option value="">Choisis un message…</option>'
+     +ms.map(function(x,ix){return '<option value="'+ix+'"'+(CC.msgSel===x?' selected':'')+'>'+esc(x)+'</option>'}).join('')+'<option value="__perso"'+(CC.msgSel==='__perso'?' selected':'')+'>✍️ Écrire mon propre message</option></select>'
+     +'<div id="cc-perso"'+(CC.msgSel==='__perso'?'':' style="display:none"')+'><textarea class="in" id="cc-mp" maxlength="110" style="margin-top:8px" placeholder="Ton message (110 caractères maximum)" oninput="CC.msgPerso=this.value;ccPreview()">'+esc(CC.msgPerso)+'</textarea></div>';
+    if(imp.actif)h+='<label class="f">Comment la recevoir ?</label>'
+     +'<button type="button" class="offre'+(CC.format==='pdf'?' sel':'')+'" onclick="CC.format=\'pdf\';ccRender(true)"><span class="dot"></span><span><div class="t">Carte à imprimer chez moi</div><div class="d">Reçue tout de suite, après le paiement</div></span><span class="p">incluse</span></button>'
+     +'<button type="button" class="offre'+(CC.format==='imprimee'?' sel':'')+'" onclick="CC.format=\'imprimee\';ccRender(true)"><span class="dot"></span><span><div class="t">Carte imprimée</div><div class="d">'+esc(imp.txt)+'</div></span><span class="p">+'+ccEuro(imp.sup)+'</span></button>'
+     +(CC.format==='imprimee'?'<label class="f">Adresse d’envoi</label><input class="in" id="cc-adr" value="'+esc(CC.adresse)+'" oninput="CC.adresse=this.value" placeholder="N°, rue, code postal, ville">':'');
+    h+='<div class="err" id="err"'+(CC.err?' style="display:block"':'')+'>'+esc(CC.err)+'</div><button class="btn" onclick="ccTo(3)">Continuer</button><button class="btn ghost" onclick="ccTo(1)">Retour</button>';
+  }else{
+    h+='<h2>Tes coordonnées</h2><p class="hint">Pour t’envoyer la carte et ton reçu.</p>'
+     +'<label class="f">Nom et prénom</label><input class="in" id="cc-nom" autocomplete="name" value="'+esc(CC.nom)+'" oninput="CC.nom=this.value">'
+     +'<label class="f">Adresse e-mail</label><input class="in" id="cc-email" type="email" autocomplete="email" value="'+esc(CC.email)+'" oninput="CC.email=this.value">'
+     +'<label class="f">Téléphone</label><input class="in" id="cc-tel" type="tel" autocomplete="tel" value="'+esc(CC.tel)+'" oninput="CC.tel=this.value">'
+     +'<div class="recap" style="margin-top:14px"><div><span>Carte cadeau '+esc((CC.occ&&CC.occ.nom)||'')+'</span><b>'+ccEuro(ccMontantVal())+'</b></div>'+(CC.format==='imprimee'?'<div><span>Carte imprimée</span><b>'+ccEuro(ccImpr().sup)+'</b></div>':'')+'</div>'
+     +'<div class="cc-tot"><span>Total à payer</span><b>'+ccEuro(ccTotal())+'</b></div>'
+     +'<label class="chk"><input type="checkbox" id="cc-cgv"'+(CC.consent?' checked':'')+' onchange="CC.consent=this.checked"><span>J’ai lu et j’accepte les conditions de vente. La carte est valable '+Math.max(1,parseInt(CC.cfg&&CC.cfg.validiteMois,10)||12)+' mois et son numéro ne peut servir qu’une fois jusqu’à épuisement du solde.'+(CC.cfg&&CC.cfg.cgvUrl?' <a href="'+esc(CC.cfg.cgvUrl)+'" target="_blank" rel="noopener">Conditions</a>':'')+'</span></label>'
+     +'<div class="err" id="err"'+(CC.err?' style="display:block"':'')+'>'+esc(CC.err)+'</div><button class="btn" onclick="ccPay()"'+(CC.busy?' disabled':'')+'>'+(CC.busy?'Un instant…':'Payer '+ccEuro(ccTotal()))+'</button><button class="btn ghost" onclick="ccTo(2)">Retour</button>';
+  }
+  h+='</div>'+ccFoot()+'</div>';
+  root().innerHTML=h;ccPreview();if(!keep)window.scrollTo(0,0);
+}
+function ccTot(){}
+function ccPick(m){CC.libre=false;CC.montant=m;CC.err='';ccRender(true)}
+function ccPickLibre(){CC.libre=true;CC.err='';ccRender(true);var e=document.getElementById('cc-libre');if(e)e.focus()}
+function ccMsgPick(v){
+  if(v==='__perso'){CC.msgSel='__perso'}else if(v===''){CC.msgSel=''}else{CC.msgSel=ccMsgs()[parseInt(v,10)]||''}
+  var p=document.getElementById('cc-perso');if(p)p.style.display=CC.msgSel==='__perso'?'block':'none';ccPreview();
+}
+function ccTo(s){
+  var m='';
+  if(s>1&&CC.step===1){if(!ccValid()){var l=ccLibre();m=CC.libre?'Choisis un montant entier entre '+l.min+' et '+l.max+' €.':'Choisis un montant.'}}
+  if(s>2&&CC.step===2){
+    if(CC.pour.trim().length<2)m='Indique à qui tu offres la carte.';else if(CC.de.trim().length<2)m='Indique de la part de qui.';else if(!ccMessage())m='Choisis un message ou écris le tien.';
+    else if(CC.format==='imprimee'&&CC.adresse.trim().length<8)m='Indique l’adresse d’envoi de la carte imprimée.';
+  }
+  if(m){CC.err=m;return ccRender(true)}
+  CC.err='';CC.step=s;ccRender();
+}
+function ccPay(){
+  if(CC.busy)return;var m='';
+  if(CC.nom.trim().length<3)m='Merci d’indiquer ton nom et prénom.';else if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(CC.email.trim()))m='Cette adresse e-mail ne semble pas valide.';else if(CC.tel.replace(/\D/g,'').length<9)m='Merci d’indiquer un numéro de téléphone valide.';else if(!CC.consent)m='Merci de cocher la case d’acceptation des conditions.';
+  if(m){CC.err=m;return ccRender(true)}
+  if(!db){CC.err='Connexion indisponible, réessaie dans un instant.';return ccRender(true)}
+  CC.busy=true;CC.err='';ccRender(true);
+  var now=new Date().toISOString(),montant=ccMontantVal();
+  // dès cette étape la personne est une prospecte (elle devient « cliente carte cadeau » quand Stripe confirme le paiement)
+  if(!CC.leadId)CC.leadId=db.ref('acquisition/leads').push().key;
+  var lead={funnel:FID,lieu:'en_ligne',nom:CC.nom.trim(),email:CC.email.trim().toLowerCase(),telephone:CC.tel.trim(),status:'nouveau',createdAt:now,updatedAt:now,vu:false,offreLabel:'Carte cadeau '+ccEuro(montant),offrePrix:ccEuro(ccTotal()),source:Q.get('utm_source')||Q.get('src')||(document.referrer?'lien':'direct'),
+    carte:{occasion:CC.oid,montant:montant,pour:CC.pour.trim(),de:CC.de.trim(),format:CC.format}};
+  if(Q.get('utm_campaign'))lead.campagne=Q.get('utm_campaign');
+  db.ref('acquisition/leads/'+CC.leadId).set(lead).catch(function(){}).then(function(){
+    try{localStorage.setItem('sfm_tunnel_lead',JSON.stringify({id:CC.leadId,f:FID,at:Date.now(),c:''}))}catch(e){}
+    return ccFetch('carteCommande',{occasion:CC.oid,montant:montant,pour:CC.pour,de:CC.de,occTxt:CC.occTxt,message:ccMessage(),format:CC.format,adresse:CC.adresse,nom:CC.nom,email:CC.email,tel:CC.tel,leadId:CC.leadId});
+  }).then(function(r){
+    if(r&&r.ok&&r.url){location.href=r.url;return}
+    CC.busy=false;CC.err=({fermee:'Les cartes cadeaux ne sont pas disponibles pour le moment.',montant:'Ce montant n’est pas disponible.',occasion:'Cette occasion n’est pas disponible.',email:'Cette adresse e-mail ne semble pas valide.',nom:'Merci d’indiquer ton nom.'})[r&&r.err]||'Un souci est survenu. Réessaie dans un instant.';ccRender(true);
+  }).catch(function(){CC.busy=false;CC.err='Un souci de connexion est survenu. Réessaie dans un instant.';ccRender(true)});
+}
+// ── page de remerciement : la carte personnalisée, à imprimer ──
+function ccMerci(sid,tries){
+  tries=tries||0;
+  root().innerHTML='<div class="wrap cc-wrap">'+ccHead()+'<div class="card big" style="margin-top:16px"><div class="em">🎁</div><h2>Un instant…</h2><p class="hint">Ton paiement est confirmé, je prépare ta carte.</p></div>'+ccFoot()+'</div>';
+  ccFetch('carteMerci',{sid:sid},true).then(function(r){
+    if(r&&r.ok){CC.card=r;ccShowCard(r);return}
+    if(tries<14){setTimeout(function(){ccMerci(sid,tries+1)},1800);return}
+    root().innerHTML='<div class="wrap cc-wrap">'+ccHead()+'<div class="card big"><div class="em">🌿</div><h2>Ton paiement est bien reçu</h2><p class="hint">Ta carte arrive dans quelques instants. Recharge cette page dans une minute, ou écris à Anaïs : elle te l’envoie tout de suite.</p></div>'+ccFoot()+'</div>';
+  }).catch(function(){setTimeout(function(){ccMerci(sid,tries+1)},2500)});
+}
+function ccShowCard(r){
+  var p=r.perso||{};CC.pour=p.pour||'';CC.de=p.de||'';CC.occTxt=p.occTxt||'';CC.msgSel=p.message||'';CC.montant=Math.round((r.montant||0)/100);CC.libre=false;
+  var d={pour:CC.pour,de:CC.de,occTxt:CC.occTxt,message:CC.msgSel,montant:(r.montant||0)/100,valid:ccFr(r.expireAt),code:r.code};
+  var imp=r.format==='imprimee';
+  var h='<div class="wrap cc-wrap">'+ccHead()+'<div class="card big" style="margin-top:10px"><div class="em">🎁</div><h2>Ta carte est prête'+(r.nom?', '+esc(String(r.nom).split(' ')[0]):'')+' !</h2><p class="hint">'+(imp?'Ta carte imprimée part chez toi très vite. Voici déjà sa version numérique, à offrir tout de suite si tu veux.':'Imprime-la, découpe-la et offre-la. Tu la retrouves à tout moment avec le lien reçu par e-mail.')+'</p>'
+   +'<div class="cc-code">'+esc(r.code)+'</div><p class="cc-sm">Valeur '+ccEuro((r.montant||0)/100)+' · valable jusqu’au '+esc(ccFr(r.expireAt))+'</p></div>'
+   +'<canvas id="ccR" class="cc-card" style="margin-top:14px"></canvas><canvas id="ccV" class="cc-card" style="margin-top:12px"></canvas>'
+   +'<div class="card" style="margin-top:14px"><div class="cc-acts"><button class="btn" onclick="ccPdf()">⬇️ Carte en PDF</button><button class="btn" onclick="ccPng(\'recto\')" style="background:#fff;color:var(--green);border:1.5px solid var(--green)">Recto (image)</button><button class="btn" onclick="ccPng(\'verso\')" style="background:#fff;color:var(--green);border:1.5px solid var(--green)">Verso (image)</button><button class="btn" onclick="ccPrintPdf()" style="background:#fff;color:var(--green);border:1.5px solid var(--green)">🖨️ Imprimer</button></div>'
+   +'<p class="cc-sm">Papier épais conseillé (250 g). Imprime en taille réelle, sans « ajuster à la page ». La personne qui reçoit la carte entre simplement son numéro lors de son inscription sur co-NAÎTRE.</p></div>'+ccFoot()+'</div>';
+  root().innerHTML=h;
+  Promise.all([ccLoadFonts(),ccLoadImgs()]).then(function(){ccDraw(document.getElementById('ccR'),'recto',d);ccDraw(document.getElementById('ccV'),'verso',d);ccSendMail(r)});
+}
+function ccPng(side){var cv=document.createElement('canvas');ccDraw(cv,side,ccCardData());cv.toBlob(function(b){var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='carte-cadeau-co-naitre-'+side+'.png';document.body.appendChild(a);a.click();setTimeout(function(){a.remove()},1500)},'image/png')}
+function ccCardData(){var r=CC.card,p=r.perso||{};return {pour:p.pour||'',de:p.de||'',occTxt:p.occTxt||'',message:p.message||'',montant:(r.montant||0)/100,valid:ccFr(r.expireAt),code:r.code}}
+// PDF fait main : une page A4 avec la carte recto et la carte verso (15 × 10 cm), traits de découpe
+function ccPdfBytes(){
+  var d=ccCardData(),imgs=['recto','verso'].map(function(s){var cv=document.createElement('canvas');ccDraw(cv,s,d);var u=cv.toDataURL('image/jpeg',0.93).split(',')[1],bin=atob(u),a=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return {a:a,w:cv.width,h:cv.height}});
+  var enc=new TextEncoder(),parts=[],off=0,xref=[];
+  function w(x){var b=typeof x==='string'?enc.encode(x):x;parts.push(b);off+=b.length}
+  function obj(n,body){xref[n]=off;w(n+' 0 obj\n');w(body);w('\nendobj\n')}
+  var W=595.28,H=841.89,cw=425.2,ch=cw/1.5,x=(W-cw)/2,y1=H-70-ch,y2=y1-ch-46;
+  var content='q '+cw+' 0 0 '+ch+' '+x+' '+y1+' cm /Im1 Do Q\nq '+cw+' 0 0 '+ch+' '+x+' '+y2+' cm /Im2 Do Q\n0.6 G 0.5 w [3 3] 0 d\n'
+   +(x-14)+' '+y1+' m '+(x-4)+' '+y1+' l S '+(x+cw+4)+' '+y1+' m '+(x+cw+14)+' '+y1+' l S '+(x-14)+' '+(y1+ch)+' m '+(x-4)+' '+(y1+ch)+' l S '+(x+cw+4)+' '+(y1+ch)+' m '+(x+cw+14)+' '+(y1+ch)+' l S\n'
+   +(x-14)+' '+y2+' m '+(x-4)+' '+y2+' l S '+(x+cw+4)+' '+y2+' m '+(x+cw+14)+' '+y2+' l S '+(x-14)+' '+(y2+ch)+' m '+(x-4)+' '+(y2+ch)+' l S '+(x+cw+4)+' '+(y2+ch)+' m '+(x+cw+14)+' '+(y2+ch)+' l S\n'
+   +'BT /F1 9 Tf 0.45 g '+x+' '+(H-40)+' Td (Carte cadeau co-NAITRE - recto en haut, verso en bas : decoupe, puis colle dos a dos.) Tj ET\n';
+  w('%PDF-1.4\n');
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');obj(2,'<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  obj(3,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+W+' '+H+'] /Resources << /XObject << /Im1 4 0 R /Im2 5 0 R >> /Font << /F1 7 0 R >> >> /Contents 6 0 R >>');
+  [4,5].forEach(function(n,i){var im=imgs[i];xref[n]=off;w(n+' 0 obj\n<< /Type /XObject /Subtype /Image /Width '+im.w+' /Height '+im.h+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+im.a.length+' >>\nstream\n');w(im.a);w('\nendstream\nendobj\n')});
+  obj(6,'<< /Length '+enc.encode(content).length+' >>\nstream\n'+content+'endstream');obj(7,'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  var xo=off;w('xref\n0 8\n0000000000 65535 f \n');for(var n=1;n<=7;n++)w(String(xref[n]).padStart(10,'0')+' 00000 n \n');
+  w('trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n'+xo+'\n%%EOF');
+  var tot=new Uint8Array(off),p=0;parts.forEach(function(b){tot.set(b,p);p+=b.length});return tot;
+}
+function ccPdf(){var b=new Blob([ccPdfBytes()],{type:'application/pdf'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='carte-cadeau-co-naitre.pdf';document.body.appendChild(a);a.click();setTimeout(function(){a.remove()},1500)}
+function ccPrintPdf(){var b=new Blob([ccPdfBytes()],{type:'application/pdf'}),u=URL.createObjectURL(b),w=window.open(u,'_blank');if(!w)ccPdf()}
+// ── e-mail de confirmation (une seule fois par achat) + alerte à Anaïs si elle l'a activée ──
+var CC_MAIL_DEF={sujet:'Ta carte cadeau co-NAÎTRE est prête 🎁',corps:'Bonjour {{prenom}},\n\nMerci ! Ta carte cadeau co-NAÎTRE de {{montant}} est prête.\n\nSon numéro : {{code_carte}}\nValable jusqu’au {{validite}}.\n\nTu peux la retrouver, la télécharger en PDF et l’imprimer à tout moment ici :\n{{lien_carte}}\n\nLa personne qui la reçoit entre simplement ce numéro lors de son inscription sur co-NAÎTRE : le montant est déduit, et ce qui reste est conservé pour plus tard.\n\nAnaïs'};
+function ccSendMail(r){
+  if(!db||!r||!r.email)return;
+  var sid=Q.get('sid');if(!sid)return;
+  db.ref('acquisition/emails').once('value').then(function(s){
+    var c=s.val()||{};MAILCFG=c;
+    var key='carte_'+String(sid).slice(-12);
+    var claim=r.leadId?db.ref('acquisition/leads/'+r.leadId+'/mails/'+key).transaction(function(x){return x?undefined:new Date().toISOString()}):Promise.resolve((function(){try{if(localStorage.getItem('sfm_cm_'+key))return {committed:false};localStorage.setItem('sfm_cm_'+key,'1')}catch(e){}return {committed:true}})());
+    return claim.then(function(t){
+      if(!t.committed)return;
+      var base=location.href.replace(/[?#].*$/,''),vars={prenom:String(r.nom||'').split(' ')[0],nom:r.nom||'',montant:ccEuro((r.montant||0)/100),code_carte:r.code,validite:ccFr(r.expireAt),lien_carte:base+'?f='+FID+'&merci=1&sid='+encodeURIComponent(sid),tunnel:'Carte cadeau'};
+      var t2=(CC.cfg&&CC.cfg.mail)||{},tt=(t2.on!==false&&t2.corps&&t2.sujet)?t2:CC_MAIL_DEF;
+      var jobs=[tMailRaw(c,r.email,tFill(tt.sujet,vars),tt.corps,vars)];
+      if((CC.cfg&&CC.cfg.prevenir)!==false&&(c.ejs||{}).coachEmail)jobs.push(tMailRaw(c,c.ejs.coachEmail,'🎁 Carte cadeau vendue : '+vars.montant+' ('+(r.nom||'')+')','Nom : '+(r.nom||'')+'\nE-mail : '+(r.email||'')+'\nMontant : '+vars.montant+'\nFormat : '+(r.format==='imprimee'?'carte IMPRIMÉE à envoyer (voir Suivi cartes cadeaux)':'à imprimer')+'\nNuméro : '+r.code,vars,true));
+      return Promise.all(jobs);
+    });
+  }).catch(function(){});
+}
+// ── démarrage ──
+function ccStart(){
+  document.body.classList.add('e');ccStyle();
+  var id=FID.replace(/^carte_?/,'')||'noel';CC.oid=id;
+  var sid=Q.get('sid');
+  var go=function(cfg){
+    CC.cfg=cfg||{};var occs=CC.cfg.occasions||{};CC.occ=occs[id]||(id==='noel'?{nom:'Noël',actif:true,recto:'cartes/noel_recto.jpg',verso:'cartes/noel_verso.jpg',messages:CC_MSG_DEF}:null);
+    F={type:'cadeau',nom:'Carte cadeau '+((CC.occ&&CC.occ.nom)||id)};
+    if(!CC.occ||CC.occ.actif===false||CC.cfg.actif===false){root().innerHTML='<div class="wrap cc-wrap">'+ccHead()+'<div class="card big" style="margin-top:16px"><div class="em">🎁</div><h2>Les cartes cadeaux ne sont pas disponibles pour le moment</h2><p class="hint">Reviens très vite, ou écris à Anaïs : elle te guidera.</p></div>'+ccFoot()+'</div>';return}
+    CC.occTxt=CC.occTxt||CC.occ.nom||'';
+    if(Q.get('merci')&&sid){Promise.all([ccLoadFonts(),ccLoadImgs()]).then(function(){ccMerci(sid)});return}
+    try{if(!sessionStorage.getItem('sfm_v_'+FID)&&!Q.get('apercu')&&db){sessionStorage.setItem('sfm_v_'+FID,'1');db.ref('acquisition/stats/'+FID+'/'+today()+'/vues').transaction(function(v){return (v||0)+1})}}catch(e){}
+    ccLoadImgs().then(function(){ccRender()});
+  };
+  if(!db){go({});return}
+  db.ref('acquisition/cartes_cadeaux/config').once('value').then(function(sn){go(sn.val())}).catch(function(){go({})});
+}
+// ═══ 🎁 Code carte cadeau dans les tunnels de vente (le montant est relu et déduit côté serveur : carteVerifier / carteUtiliser) ═══
+var CCU={code:'',solde:0,expire:'',err:'',busy:false,open:false};
+function ccUMsg(e){return ({inconnue:'Ce numéro de carte n’existe pas. Vérifie-le (par ex. CC-ABCD-EFGH-JKLM).',expiree:'Cette carte cadeau a expiré.',epuisee:'Cette carte cadeau a déjà été entièrement utilisée.',trop:'Trop d’essais. Réessaie dans une heure.',prix:'Cette offre ne peut pas être réglée par carte cadeau pour le moment. Écris à Anaïs.',demande:'Ta demande n’a pas été retrouvée. Recharge la page.',donnees:'Numéro de carte incomplet.'})[e]||'Un souci est survenu avec la carte. Réessaie dans un instant.'}
+function ccUNum(s){var m=String(s||'').replace(/\s/g,'').match(/(\d+(?:[.,]\d+)?)/);return m?parseFloat(m[1].replace(',','.')):0}
+function ccBox(){
+  var o=(F.offres&&F.offres[ES.offre])||{};if(!o.lien)return '';
+  if(CCU.code){
+    var prix=ccUNum(ePrix(o)),reste=prix?Math.max(0,prix-CCU.solde):0;
+    return '<div class="alert" style="margin-top:14px;background:#E3EBDB;border-color:#C9D8BE;color:#2F4A3A">🎁 <b>Carte cadeau appliquée</b> · solde disponible : <b>'+ccEuro(CCU.solde)+'</b>'
+      +(prix?'<br>'+(CCU.solde>=prix?'Ta carte couvre toute la formule : <b>rien à payer</b>. Le reste de ton solde est conservé.':'Il restera <b>'+ccEuro(reste)+'</b> à régler après avoir utilisé ta carte.'):'')
+      +'<br><a href="#" onclick="ccURemove();return false" style="color:#2F4A3A;font-weight:700">Retirer la carte</a></div>';
+  }
+  return '<details class="e-ctr"'+(CCU.open||CCU.err?' open':'')+' ontoggle="CCU.open=this.open"><summary>🎁 J’ai une carte cadeau</summary><div style="padding:0 14px 14px"><label class="f">Numéro de ta carte</label><input class="in" id="cc-ucode" autocomplete="off" autocapitalize="characters" placeholder="CC-XXXX-XXXX-XXXX" style="text-transform:uppercase;letter-spacing:1px" value="">'
+    +'<div class="err" id="cc-uerr"'+(CCU.err?' style="display:block"':'')+'>'+esc(CCU.err)+'</div><button type="button" class="btn ghost" onclick="ccUCheck()"'+(CCU.busy?' disabled':'')+'>'+(CCU.busy?'Vérification…':'Appliquer ma carte')+'</button></div></details>';
+}
+function ccUCheck(){
+  var el=document.getElementById('cc-ucode'),code=(el&&el.value||'').trim();
+  eKeepFields();
+  if(code.replace(/[^a-z0-9]/gi,'').length<8){CCU.err='Entre le numéro complet de ta carte.';CCU.open=true;return eRender(true)}
+  CCU.busy=true;CCU.err='';CCU.open=true;eRender(true);
+  ccFetch('carteVerifier',{code:code}).then(function(r){
+    CCU.busy=false;
+    if(r&&r.ok){CCU.code=code;CCU.solde=(r.solde||0)/100;CCU.expire=r.expireAt||'';CCU.err=''}else{CCU.err=ccUMsg(r&&r.err)}
+    eRender(true);
+  }).catch(function(){CCU.busy=false;CCU.err=ccUMsg();eRender(true)});
+}
+function ccURemove(){eKeepFields();CCU.code='';CCU.solde=0;CCU.err='';eRender(true)}
+// Remplace la redirection directe vers le paiement : avec une carte, le serveur déduit le montant (ou crée le paiement de la différence).
+function ePayGo(o,id){
+  var url=o.lien+(o.lien.indexOf('?')<0?'?':'&')+'prefilled_email='+encodeURIComponent(ES.email)+'&client_reference_id='+encodeURIComponent(id);
+  if(!CCU.code||!db){location.href=url;return}
+  var base=location.href.replace(/[?#].*$/,'')+'?f='+FID;
+  ES.busy=true;ES.err='';eRender(true);
+  ccFetch('carteUtiliser',{code:CCU.code,leadId:id,funnel:FID,offreId:ES.offre,retour:base}).then(function(r){
+    if(r&&r.ok&&r.complet){location.href=base+'&merci=1&carte=1';return}
+    if(r&&r.ok&&r.url){location.href=r.url;return}
+    ES.busy=false;ES.signedDone=false;CCU.code='';CCU.err=ccUMsg(r&&r.err);ES.err=CCU.err+' Ta carte n’a pas été utilisée.';eRender(true);
+  }).catch(function(){ES.busy=false;ES.signedDone=false;ES.err='Un souci de connexion est survenu. Ta carte n’a pas été utilisée, réessaie dans un instant.';eRender(true)});
 }
 
 init();
