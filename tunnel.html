@@ -765,6 +765,7 @@ function eAppel(keep){
   eKeepFields();
   if(CHM()&&!ES.step&&!Q.get('merci')&&!Q.get('salle'))ES.step='challenge';
   if(ES.step==='challenge')return eChallenge(keep);
+  if(ES.step==='acces'&&ES.acces)return eChallengeAcces(keep);
   if(F.active===false&&!Q.get('apercu'))return eClosed(F.fermeMsg||'Les appels ne sont pas ouverts pour le moment');
   if(ES.step==='merci'&&ES.slot){root().innerHTML='<div class="wrap e-wrap">'+eHead()+'<section class="e-sec"><div class="card">'+eAppelMerciCard()+'</div></section>'+eAbout()+eFoot()+'</div>';if(!keep)window.scrollTo(0,0);return}
   if(ES.step==='merci_sans'){root().innerHTML='<div class="wrap e-wrap">'+eHead()+'<section class="e-sec"><div class="card">'+eNoSlotMerci()+'</div></section>'+eAbout()+eFoot()+'</div>';if(!keep)window.scrollTo(0,0);return}
@@ -864,6 +865,7 @@ function eChallengeNext(){
   eKeepFields();var m='';
   if(!ES.nom.trim())m='Merci d\'indiquer ton nom et prénom.';else if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(ES.email.trim()))m='Cette adresse e-mail ne semble pas valide.';else if(ES.tel.replace(/\D/g,'').length<9)m='Merci d\'indiquer un numéro de téléphone valide.';else if(F.type==='appel'&&F.objMode==='texte'&&!String(ES.objectif||'').trim())m='Merci d\'indiquer le sujet que tu veux aborder.';else if(!ES.consent)m='Merci de cocher la case pour continuer.';
   if(m){ES.err=m;return eRender(true)}
+  if(ES.chBusy)return;ES.chBusy=true;
   ES.err='';ES.nom=ES.nom.trim();ES.email=ES.email.trim();ES.tel=ES.tel.trim();
   // Même personne = même fiche : si elle s'est déjà inscrite depuis cet appareil et n'a pas encore réservé, on reprend sa fiche
   var pl=null;try{pl=localStorage.getItem('sfm_lead_'+FID)}catch(e){}
@@ -875,13 +877,63 @@ function eChallengeNext(){
     pxTrack('Lead',{content_name:F.nom||FID},'lead_'+ES.leadId);
     var lv={leadId:ES.leadId,nom:ES.nom,email:ES.email,tel:ES.tel};
     tMail('lead',Object.assign({skipProspect:true},lv)); // alerte pour Anaïs tout de suite
-    // E-mail d'inscription : envoyé si elle ne réserve pas son Bilan dans les 2 minutes, ou si elle quitte la page avant
-    ES.leadMail=function(){if(ES.leadMailDone||ES.booked)return;ES.leadMailDone=true;tMail('lead',lv)};
-    clearTimeout(ES.leadTimer);ES.leadTimer=setTimeout(ES.leadMail,120000);
-    if(!ES.visHook){ES.visHook=1;document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden'&&ES.leadMail)ES.leadMail()});window.addEventListener('pagehide',function(){if(ES.leadMail)ES.leadMail()})}
-    ES.step='creneau';eRender();eLoadSlots();
+    // Challenge 21 jours : accès immédiat aux 3 applications (écran + e-mail), puis réservation du Bilan
+    chAccesCreate(ES.leadId,lv).then(function(a){
+      ES.chBusy=false;
+      if(a){
+        ES.acces=a;ES.leadMailDone=true;
+        tMail('lead',Object.assign({acces:a},lv)); // e-mail avec les 3 liens, tout de suite
+        ES.step='acces';eRender();return;
+      }
+      // Secours (connexion impossible) : ancien fonctionnement, e-mail de reprise si elle ne réserve pas dans les 2 minutes
+      ES.leadMail=function(){if(ES.leadMailDone||ES.booked)return;ES.leadMailDone=true;tMail('lead',lv)};
+      clearTimeout(ES.leadTimer);ES.leadTimer=setTimeout(ES.leadMail,120000);
+      if(!ES.visHook){ES.visHook=1;document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden'&&ES.leadMail)ES.leadMail()});window.addEventListener('pagehide',function(){if(ES.leadMail)ES.leadMail()})}
+      ES.step='creneau';eRender();eLoadSlots();
+    });
   };
   if(pl&&db)db.ref('acquisition/leads/'+pl).once('value').then(function(sn){var d=sn.val();go(!!(d&&d.funnel===FID&&!d.rdvDate&&!d.rdvTs))}).catch(function(){go(false)});else go(false);
+}
+
+// ── Challenge 21 jours : 3 accès offerts (co-NAÎTRE, son foyer, en mouvement), créés dès l'inscription ──
+var CH_JOURS=21,CH_SITE='https://anaisfittraining-afk.github.io/';
+function chRid(){var c='abcdefghijklmnopqrstuvwxyz0123456789',o='',a=new Uint8Array(10);try{(window.crypto||window.msCrypto).getRandomValues(a)}catch(e){for(var i=0;i<10;i++)a[i]=Math.floor(Math.random()*256)}for(var j=0;j<10;j++)o+=c.charAt(a[j]%36);return o}
+function chLiens(ids){return {conaitre:CH_SITE+'Mon-epanouissement-personnel/?client='+ids.conaitre,foyer:CH_SITE+'Cooperation-familiale/?client='+ids.foyer,mouvement:CH_SITE+'co-naitre-en-mouvement/reservation.html?code='+ids.mouvement}}
+function chFinTxt(ms){try{return new Date(ms).toLocaleDateString('fr-FR',{timeZone:'Europe/Paris',weekday:'long',day:'numeric',month:'long'})}catch(e){return new Date(ms).toLocaleDateString('fr-FR')}}
+// Renvoie {debut,fin,ids,liens,finTxt} ou null si la connexion est impossible. Une même personne ne reçoit qu'UN jeu d'accès : on réutilise celui de sa fiche.
+function chAccesCreate(leadId,lv){
+  if(!db||!leadId)return Promise.resolve(null);
+  var BASE='epanouissement_global/avent2026/essais/',lref=db.ref('acquisition/leads/'+leadId+'/challenge');
+  return lref.once('value').then(function(sn){
+    var ex=sn.val();
+    if(ex&&ex.ids&&ex.fin){return {debut:ex.debut,fin:ex.fin,ids:ex.ids,liens:chLiens(ex.ids),finTxt:chFinTxt(ex.fin)}}
+    var debut=Date.now(),fin=debut+CH_JOURS*86400000,ids={conaitre:'essai_'+chRid(),foyer:'essai_'+chRid(),mouvement:'essai_'+chRid()},nom=lv.nom||'',email=String(lv.email||'').trim().toLowerCase();
+    var w=[];
+    ['conaitre','foyer','mouvement'].forEach(function(app){var o={app:app,debut:debut,fin:fin,src:'challenge',lead:leadId};if(app==='conaitre'){o.foyer=ids.foyer;o.mouvement=ids.mouvement}w.push(db.ref(BASE+ids[app]).set(o))}); // l'espace co-NAÎTRE retrouve ainsi son foyer et en mouvement
+    return Promise.all(w).then(function(){
+      // co-NAÎTRE en mouvement : fiche d'adhérente « en ligne » pour la durée du challenge (comme l'essai du calendrier de l'Avent)
+      return db.ref('reservations/clients/'+ids.mouvement).set({nom:nom||email.split('@')[0],email:email,abonnementTypes:['en_ligne'],cartes:{},lieu:'desvres',essai:true,essaiSrc:'challenge',essaiLead:leadId,essaiDebut:debut,essaiFin:fin,createdAt:new Date().toISOString()});
+    }).then(function(){
+      var rec={debut:debut,fin:fin,jours:CH_JOURS,ids:ids,createdAt:new Date().toISOString()};
+      return lref.set(rec).then(function(){return {debut:debut,fin:fin,ids:ids,liens:chLiens(ids),finTxt:chFinTxt(fin)}});
+    });
+  }).catch(function(){return null});
+}
+function eChallengeAcces(keep){
+  var a=ES.acces||{},L=a.liens||{};
+  var h=eHead()+'<section class="e-hero"><div class="e-eye">Inscription validée</div><h1>Bienvenue, '+esc(eFirst())+' !</h1><p class="e-intro">Ton accès est ouvert jusqu\'au <b>'+esc(a.finTxt||'')+'</b>. Tout se passe dans ton espace co-NAÎTRE. Je t\'ai aussi envoyé ton lien par e-mail (regarde tes courriers indésirables si tu ne le vois pas).</p></section>';
+  h+='<section class="e-sec" id="resa"><div class="card"><div class="steps"><i class="on"></i><i class="on"></i><i></i></div><h2>Ton espace co-NAÎTRE</h2><p class="hint">Un accès complet pendant 21 jours aux 3 applications, depuis un seul lien. Garde-le : il est le tien.</p>'
+    +'<div style="border:1.5px solid var(--border);border-radius:16px;padding:14px 16px;margin:0 0 14px;background:#fff"><div style="font-weight:700;margin:0 0 4px">🌿 Mon espace co-NAÎTRE</div><p class="hint" style="margin:0 0 6px">Ta formation en 3 phases, tes ressources et ton programme personnalisé.</p><div style="font-weight:700;margin:10px 0 4px">🏡 co-NAÎTRE son foyer</div><p class="hint" style="margin:0 0 6px">Les tâches, les enfants et la liste de courses de toute la famille.</p><div style="font-weight:700;margin:10px 0 4px">🧘 co-NAÎTRE en mouvement</div><p class="hint" style="margin:0">Le Pilates en visio, les replays et ta place réservée. Tu les ouvres depuis ton espace.</p></div>'
+    +'<a class="btn" style="text-decoration:none;text-align:center;display:block" href="'+esc(L.conaitre||'#')+'" target="_blank" rel="noopener">Ouvrir mon espace co-NAÎTRE</a></div></section>';
+  h+='<section class="e-sec"><div class="card"><div class="big"><div class="em">📅</div><h2>Dernière étape : ton Bilan offert</h2><p class="hint">30 minutes avec moi pour faire le point sur toi, ton énergie et ton quotidien, et te dire par où commencer. C\'est ce rendez-vous qui me permet de t\'accompagner pendant ces 21 jours.</p></div><button class="btn" onclick="eChallengeBilan()">Choisir mon créneau</button></div></section>'+eFoot();
+  root().innerHTML='<div class="wrap e-wrap">'+h+'</div>';
+  if(!keep)window.scrollTo(0,0);
+}
+function eChallengeBilan(){ES.step='creneau';eRender();eLoadSlots()}
+// Rappel discret des accès sur la page de confirmation du Bilan
+function eAccesMini(){
+  var a=ES.acces;if(!a||!a.liens)return '';
+  return '<div class="recap" style="margin-top:16px;display:block"><div style="display:block"><span>Ton espace co-NAÎTRE</span><b>Ouvert jusqu\'au '+esc(a.finTxt||'')+'</b></div><p class="hint" style="margin:8px 0 0"><a href="'+esc(a.liens.conaitre)+'" target="_blank" rel="noopener">Ouvrir mon espace</a> (avec ton foyer et en mouvement)</p></div>';
 }
 // Lien de reprise (e-mail d'inscription) : elle revient directement sur la réservation du Bilan, avec sa fiche
 function eResume(id){
@@ -889,6 +941,7 @@ function eResume(id){
     var d=sn.val();
     if(d&&d.funnel===FID){
       ES.leadId=id;ES.nom=d.nom||'';ES.email=d.email||'';ES.tel=d.telephone||'';ES.objectif=d.objectif||'';ES.consent=true;
+      if(d.challenge&&d.challenge.ids&&d.challenge.fin)ES.acces={debut:d.challenge.debut,fin:d.challenge.fin,ids:d.challenge.ids,liens:chLiens(d.challenge.ids),finTxt:chFinTxt(d.challenge.fin)};
       try{localStorage.setItem('sfm_lead_'+FID,id)}catch(e){}
       if(d.rdvDate&&d.rdvTs){var ts=Date.parse(d.rdvTs),dur=+d.rdvDuree||30;ES.slot={date:d.rdvDate,hm:d.rdvHeure,dur:dur,ts:ts,end:ts+dur*60000};ES.meet=d.meetLink||'';ES.step='merci';eRender()}
       else{ES.step='creneau';eRender();eLoadSlots();setTimeout(function(){var r=document.getElementById('resa');if(r)r.scrollIntoView()},400)}
@@ -907,7 +960,7 @@ function eInfosNext(){
 function eAppelMerciCard(){
   var A=F.agenda||{},s=ES.slot;if(!s)return '';
   return '<div class="big"><div class="em">🌿</div><h2>'+esc(F.merciTitre||'Ton appel est réservé')+', '+esc(eFirst())+' !</h2><p class="hint">'+esc(F.merciTexte||'')+'</p></div><div class="recap"><div><span>Quand</span><b>'+esc(eLongDate(s.date,s.hm))+'</b></div><div><span>Durée</span><b>'+(A.duree||30)+' min</b></div><div><span>Comment</span><b>'+esc(A.modalite||'Appel')+'</b></div></div>'
-   +'<a class="btn" style="text-decoration:none;text-align:center" href="'+eGcal()+'" target="_blank" rel="noopener">📅 Ajouter à mon agenda</a><a class="btn ghost" style="text-decoration:none;text-align:center" href="'+eIcs()+'" download="'+(F.rdvNom?'rendez-vous-co-naitre':'bilan-forme-sante')+'.ics">Télécharger le fichier agenda (.ics)</a>'+'<div id="visioSlot">'+eVisioBtn()+'</div>'+eApresRdv();
+   +'<a class="btn" style="text-decoration:none;text-align:center" href="'+eGcal()+'" target="_blank" rel="noopener">📅 Ajouter à mon agenda</a><a class="btn ghost" style="text-decoration:none;text-align:center" href="'+eIcs()+'" download="'+(F.rdvNom?'rendez-vous-co-naitre':'bilan-forme-sante')+'.ics">Télécharger le fichier agenda (.ics)</a>'+'<div id="visioSlot">'+eVisioBtn()+'</div>'+eAccesMini()+eApresRdv();
 }
 // ---------- page de vente + contrat ----------
 var GRILLE=null,CTR_URL_DEFAULT='https://anaisfittraining-afk.github.io/tableaudebordsuperfitmum/contrat-signature.html';
@@ -1183,10 +1236,10 @@ function tIndex(){
 // ---------- e-mails automatiques (configurés dans le tableau de bord → Acquisition → E-mails automatiques) ----------
 var MAILCFG=null;
 // Modèles e-mail du challenge (utilisés quand le tunnel est en mode « challenge »)
-var TPL_DEF={"lead": {"on": true, "sujet": "Ton inscription au challenge est validée 🌿", "corps": "Bonjour {{prenom}},\n\nTon inscription au challenge offert est bien validée 🌿\n\nIl te reste une dernière étape pour démarrer ton mois de suivi personnalisé avec moi : réserver ton Bilan offert avec Anaïs (30 minutes, au moment qui t'arrange). Tu retrouves directement la page de réservation ici : {{lien_reprise}}\n\nAnaïs, ta coach"}, "rdv": {"on": true, "sujet": "Ton Bilan Forme Santé est réservé 🌿", "corps": "Bonjour {{prenom}},\n\nTon Bilan Forme Santé avec Anaïs est bien réservé 🌿\n\n{{carte_rdv}}\n\nTu peux dès maintenant me confirmer ta présence par WhatsApp au 06 37 24 28 74 (ou par SMS si tu n'utilises pas WhatsApp 😉) : {{lien_whatsapp}}\n\nAjoute le rendez-vous à ton agenda : {{lien_agenda}}\n\nEncore quelques détails pour optimiser notre appel toutes les deux (5 minutes, et tu verras le temps qu'il reste avant notre rendez-vous) : {{lien_salle}}\n\nTon guide de préparation à l'appel : {{lien_guide}}\n\nPrends 10 minutes pour répondre aux 6 questions du guide : elles me serviront de point de départ. À très vite !\n\nAnaïs, ta coach"}, "rdv_challenge": {"on": true, "sujet": "Inscription validée et Bilan confirmé 🌿", "corps": "Bonjour {{prenom}},\n\nTon inscription au challenge offert est validée, et ton Bilan Forme Santé avec Anaïs est confirmé.\n\n{{carte_rdv}}\n\nAprès notre appel, tu démarres ton mois de suivi personnalisé avec moi.\n\nTu peux dès maintenant me confirmer ta présence par WhatsApp au 06 37 24 28 74 (ou par SMS si tu n'utilises pas WhatsApp 😉) : {{lien_whatsapp}}\n\nAjoute le rendez-vous à ton agenda : {{lien_agenda}}\n\nEncore quelques détails pour optimiser notre appel toutes les deux (5 minutes, et tu verras le temps qu'il reste avant notre rendez-vous) : {{lien_salle}}\n\nTon guide de préparation à l'appel : {{lien_guide}}\n\nPrends 10 minutes pour répondre aux 6 questions du guide : elles me serviront de point de départ. À très vite !\n\nAnaïs, ta coach"}};
+var TPL_DEF={"lead": {"on": true, "sujet": "Ton inscription au challenge est validée 🌿", "corps": "Bonjour {{prenom}},\n\nTon inscription au challenge offert est bien validée 🌿\n\nJusqu'au {{fin_acces}} (21 jours), tu as un accès complet à mes 3 applications : co-NAÎTRE, co-NAÎTRE son foyer et co-NAÎTRE en mouvement. Tout est déjà ouvert pour toi, depuis un seul lien : {{lien_app_conaitre}}\n\nDans ton espace co-NAÎTRE, tu retrouves ton foyer et en mouvement. Garde bien cet e-mail : ce lien est le tien.\n\nIl te reste une dernière étape pour que je puisse t'accompagner : réserver ton Bilan Forme Santé offert avec moi (30 minutes, au moment qui t'arrange). Tu retrouves directement la page de réservation ici : {{lien_reprise}}\n\nAnaïs, ta coach"}, "rdv": {"on": true, "sujet": "Ton Bilan Forme Santé est réservé 🌿", "corps": "Bonjour {{prenom}},\n\nTon Bilan Forme Santé avec Anaïs est bien réservé 🌿\n\n{{carte_rdv}}\n\nTu peux dès maintenant me confirmer ta présence par WhatsApp au 06 37 24 28 74 (ou par SMS si tu n'utilises pas WhatsApp 😉) : {{lien_whatsapp}}\n\nAjoute le rendez-vous à ton agenda : {{lien_agenda}}\n\nEncore quelques détails pour optimiser notre appel toutes les deux (5 minutes, et tu verras le temps qu'il reste avant notre rendez-vous) : {{lien_salle}}\n\nTon guide de préparation à l'appel : {{lien_guide}}\n\nPrends 10 minutes pour répondre aux 6 questions du guide : elles me serviront de point de départ. À très vite !\n\nAnaïs, ta coach"}, "rdv_challenge": {"on": true, "sujet": "Inscription validée et Bilan confirmé 🌿", "corps": "Bonjour {{prenom}},\n\nTon inscription au challenge offert est validée, et ton Bilan Forme Santé avec Anaïs est confirmé.\n\n{{carte_rdv}}\n\nAprès notre appel, tu démarres ton mois de suivi personnalisé avec moi.\n\nTu peux dès maintenant me confirmer ta présence par WhatsApp au 06 37 24 28 74 (ou par SMS si tu n'utilises pas WhatsApp 😉) : {{lien_whatsapp}}\n\nAjoute le rendez-vous à ton agenda : {{lien_agenda}}\n\nEncore quelques détails pour optimiser notre appel toutes les deux (5 minutes, et tu verras le temps qu'il reste avant notre rendez-vous) : {{lien_salle}}\n\nTon guide de préparation à l'appel : {{lien_guide}}\n\nPrends 10 minutes pour répondre aux 6 questions du guide : elles me serviront de point de départ. À très vite !\n\nAnaïs, ta coach"}};
 function tFill(s,v){return String(s||'').replace(/\{\{(\w+)\}\}/g,function(m,k){return v[k]==null?'':v[k]})}
 // Mise en page « habillée co-NAÎTRE » (la même que dans le tableau de bord)
-var T_BTN={lien_reprise:{t:'📅 Réserver mon Bilan offert',main:true},lien_salle:{t:'✨ Préparons notre appel',main:true},lien_tunnel:{t:'Choisir mon créneau',main:true},lien_contrat:{t:'Voir et signer mon contrat',main:true},lien_whatsapp:{t:'💬 Confirmer sur WhatsApp',main:true},lien_visio:{t:'🎥 Rejoindre la visio',main:true},lien_agenda:{t:'📅 Ajouter à mon agenda',main:false},lien_guide:{t:'📘 Télécharger mon guide (PDF)',main:false}};
+var T_BTN={lien_app_conaitre:{t:'🌿 Ouvrir mon espace co-NAÎTRE',main:true},lien_reprise:{t:'📅 Réserver mon Bilan offert',main:true},lien_salle:{t:'✨ Préparons notre appel',main:true},lien_tunnel:{t:'Choisir mon créneau',main:true},lien_contrat:{t:'Voir et signer mon contrat',main:true},lien_whatsapp:{t:'💬 Confirmer sur WhatsApp',main:true},lien_visio:{t:'🎥 Rejoindre la visio',main:true},lien_agenda:{t:'📅 Ajouter à mon agenda',main:false},lien_guide:{t:'📘 Télécharger mon guide (PDF)',main:false}};
 function tEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
 function tBtn(url,label,main){var st=main?'background:#3F5D46;color:#ffffff;border:2px solid #3F5D46;':'background:#ffffff;color:#3F5D46;border:2px solid #3F5D46;';return '<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:6px auto 14px"><tr><td align="center" style="border-radius:999px;'+(main?'background:#3F5D46':'background:#ffffff')+'"><a href="'+tEsc(url)+'" target="_blank" style="display:inline-block;'+st+'font-family:Karla,Arial,Helvetica,sans-serif;font-size:16px;font-weight:700;line-height:1.2;text-decoration:none;padding:14px 26px;border-radius:999px;text-align:center">'+tEsc(label)+'</a></td></tr></table>'}
 function tVisioInject(corps,v){corps=String(corps||'');if(!v||!v.lien_visio||/\{\{\s*lien_visio\s*\}\}/.test(corps))return corps;var P=corps.replace(/\r/g,'').split(/\n{2,}/),at=-1;for(var i=0;i<P.length;i++){if(/\{\{\s*(date_rdv|heure_rdv|carte_rdv)\s*\}\}/.test(P[i])){at=i;break}}if(at<0)at=0;P.splice(at+1,0,'Ton lien de visio (Google Meet) : {{lien_visio}}');return P.join('\n\n')}
@@ -1264,6 +1317,7 @@ function tMail(ev,v){
     if(CHM()&&ev==='lead')t=TPL_DEF.lead;
     var base=location.href.replace(/[?#].*$/,'');
     var vars={prenom:(v.nom||'').split(' ')[0],nom:v.nom||'',offre:v.offre||'',prix:v.prix||'',tunnel:F.nom||FID,lien_tunnel:base+'?f='+FID,lien_contrat:ES.cid?base+'?f='+FID+'&c='+ES.cid:base+'?f='+FID,modalite:(F.agenda&&F.agenda.modalite)||'',date_rdv:String(v.date_rdv||'').replace(/\s+à\s+\d{1,2}h\d{0,2}\s*$/,''),heure_rdv:v.heure_rdv||'',lien_agenda:v.lien_agenda||'',lien_salle:v.leadId?eSalleUrl(v.leadId):'',lien_visio:v.lien_visio||'',lien_whatsapp:(F.type==='appel'?'https://wa.me/33637242874?text='+encodeURIComponent('Bonjour Anaïs, c\'est '+((v.nom||'').split(' ')[0])+'. Je te confirme ma présence pour notre Bilan Forme Santé'+(v.date_rdv?' '+v.date_rdv+' à '+v.heure_rdv:'')+' 🌿'):''),lien_guide:eGuideUrl(),lien_reprise:base+'?f='+FID+'&l='+encodeURIComponent(v.leadId)+'&resa=1'+(CHM()?'&challenge=1':''),lien_reservation:'',formule:'',seances_txt:''};
+    var ac=v.acces||ES.acces;if(ac&&ac.liens){vars.lien_app_conaitre=ac.liens.conaitre||'';vars.lien_app_foyer=ac.liens.foyer||'';vars.lien_app_mouvement=ac.liens.mouvement||'';vars.fin_acces=ac.finTxt||''}
     vars.carte_titre=F.type==='appel'?'Ton Bilan Forme Santé':'Ton rendez-vous';vars.carte_rdv=vars.date_rdv?(vars.date_rdv+(vars.heure_rdv?' à '+vars.heure_rdv:'')+(vars.modalite?' ('+vars.modalite+')':'')):'';
     var claim=function(key){return db.ref('acquisition/leads/'+v.leadId+'/mails/'+key).transaction(function(x){return x?undefined:new Date().toISOString()}).then(function(r){return r.committed})};
     if(v.skipProspect){}
