@@ -1047,6 +1047,23 @@
       else toast(ok === 'appareil' ? 'Ce code est déjà utilisé sur un autre appareil.' : 'Impossible d’ouvrir pour le moment.');
     }).catch(function () { toast('Impossible d’ouvrir pour le moment.'); });
   }
+  // ── Entrée directe des clientes co-NAÎTRE (lien posé par l'appli Mon espace : ?s=conaitre-app#c=<empreinte du code>.<heure>) ──
+  // Jamais pour co-NAÎTRE en mouvement (?s=mouv-app) ni sans lien valide : tout le monde garde alors la page d'entrée.
+  // L'empreinte est revérifiée auprès de Firebase (code toujours actif) ; le lien est périmé après 30 minutes ; l'adresse est nettoyée aussitôt.
+  var HO = null;
+  try {
+    var mh = /^#c=([0-9a-f]{64})\.([0-9a-z]{6,12})$/i.exec(location.hash || '');
+    if (mh) { HO = { h: mh[1].toLowerCase(), t: parseInt(mh[2], 36) }; try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} }
+  } catch (e) { HO = null; }
+  function handoffCliente() {
+    var age = HO ? Date.now() - HO.t : 0;
+    if (!HO || S.src !== 'conaitre-app' || !S.db || !(age > -120000 && age < 30 * 60000)) return Promise.resolve(false);
+    return S.db.ref('epanouissement_global/access_index/' + HO.h).once('value').then(function (sn) {
+      var e = sn.val();
+      if (e && e.active !== false) { grant({ parcours: 'cliente', h: HO.h, prenom: (e.name || '').split(' ')[0] || '' }); return true; }
+      return false;
+    }).catch(function () { return false; });
+  }
   function boot() {
     try { fete(); } catch (e) {}
     try { S.done = JSON.parse(ls('avent26_done') || '{}') || {}; } catch (e) { S.done = {}; }
@@ -1062,7 +1079,8 @@
           S.access = { parcours: Q.parcours === 'cliente' ? 'cliente' : 'prospect', prenom: 'Anaïs', preview: true };
           return;
         }
-        return checkStored();
+        // Cliente co-NAÎTRE venant de « Mon espace co-NAÎTRE » : entrée directe, sans page intermédiaire ni code.
+        return handoffCliente().then(function (done) { if (!done) return checkStored(); });
       });
     }).then(function () {
       if (Q.email && validEmail(Q.email) && S.db && !S.preview) {
