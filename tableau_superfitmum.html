@@ -24131,15 +24131,27 @@ alert('📧 Tri automatique toutes les 2h, de 7h à 21h.\n\nSi l\'app Claude ét
   // un nom puis qu'on fermait le tableau de bord tout de suite sans cliquer ailleurs pour "valider" le
   // champ, le "change" ne se déclenchait jamais et le nom tapé n'était jamais enregistré — l'adhérente
   // ajoutée semblait alors avoir disparu à la réouverture.
-  // Date d'adhésion : on enregistre sans reconstruire la liste (sinon le champ est refait à chaque chiffre
-  // tapé et on ne peut plus saisir la date au clavier) et on ignore les dates incomplètes (année « 0002 »…).
-  function assoSetAdherentDate(idx, value) {
-    var v = String(value || '');
-    if (v && !/^(20\d\d|19\d\d)-\d\d-\d\d$/.test(v)) return;
-    var list = getAssoAdherents();
-    if (!list[idx]) return;
-    list[idx].dateAdhesion = v;
+  // Date d'adhésion : saisie jj/mm/aaaa (les « / » se mettent tout seuls), enregistrée dès qu'elle est complète
+  // et valide, sans reconstruire la liste pendant la frappe.
+  function assoDateFr(iso) { var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; }
+  function assoDateTyping(idx, el) {
+    var d = String(el.value || '').replace(/\D/g, '').slice(0, 8), f = d;
+    if (d.length > 4) f = d.slice(0, 2) + '/' + d.slice(2, 4) + '/' + d.slice(4);
+    else if (d.length > 2) f = d.slice(0, 2) + '/' + d.slice(2);
+    el.value = f;
+    var list = getAssoAdherents(); if (!list[idx]) return;
+    if (!d.length) { el.style.borderColor = '#E2DCC8'; list[idx].dateAdhesion = ''; saveAssoAdherents(list); return; }
+    if (d.length < 8) { el.style.borderColor = '#E2DCC8'; return; }
+    var dd = +d.slice(0, 2), mm = +d.slice(2, 4), yy = +d.slice(4), t = new Date(yy, mm - 1, dd);
+    if (yy < 1990 || yy > 2100 || t.getFullYear() !== yy || t.getMonth() !== mm - 1 || t.getDate() !== dd) { el.style.borderColor = '#c53030'; return; }
+    el.style.borderColor = '#38a169';
+    list[idx].dateAdhesion = yy + '-' + ('0' + mm).slice(-2) + '-' + ('0' + dd).slice(-2);
     saveAssoAdherents(list);
+  }
+  function assoDateBlur(idx, el) {
+    var list = getAssoAdherents(); if (!list[idx]) return;
+    var good = assoDateFr(list[idx].dateAdhesion);
+    if (el.value !== good) { el.value = good; el.style.borderColor = '#E2DCC8'; showToast('📅 Date incomplète ou invalide : écris-la sous la forme jj/mm/aaaa (ex. 15/12/2026)'); }
   }
   function assoSetAdherentFieldQuiet(idx, field, value) {
     var list = getAssoAdherents();
@@ -24163,6 +24175,7 @@ alert('📧 Tri automatique toutes les 2h, de 7h à 21h.\n\nSi l\'app Claude ét
   function renderAssoAdherents() {
     var el = document.getElementById('assoAdherentsContent');
     if (!el) return;
+    try { var _ae = document.activeElement; if (_ae && /-dateAdhesion$/.test(_ae.id || '') && el.contains(_ae)) { clearTimeout(window.__adhDateRetry); window.__adhDateRetry = setTimeout(renderAssoAdherents, 700); return; } } catch (e) {}
     // Préserve la position de scroll ET le focus/curseur en cours avant de reconstruire la liste.
     // Sans ça : valider un champ (onchange, déclenché en cliquant dans le champ suivant) reconstruit
     // toute la liste ET la re-trie par nom — la ligne en cours d'édition change alors de position
@@ -24251,7 +24264,7 @@ alert('📧 Tri automatique toutes les 2h, de 7h à 21h.\n\nSi l\'app Claude ét
         '<input type="text" id="adhField-' + idx + '-nom" value="' + esc(a.nom) + '" placeholder="Nom" style="flex:1 1 140px;padding:8px 10px;border:1.5px solid #E2DCC8;border-radius:8px;font-size:13px" oninput="assoSetAdherentFieldQuiet(' + idx + ',\'nom\',this.value)" onchange="assoSetAdherentField(' + idx + ',\'nom\',this.value)">' +
         '<input type="email" id="adhField-' + idx + '-email" value="' + esc(a.email) + '" placeholder="Email" style="flex:1 1 160px;padding:8px 10px;border:1.5px solid #E2DCC8;border-radius:8px;font-size:13px" oninput="assoSetAdherentFieldQuiet(' + idx + ',\'email\',this.value)" onchange="assoSetAdherentField(' + idx + ',\'email\',this.value)">' +
         '<input type="text" id="adhField-' + idx + '-telephone" value="' + esc(a.telephone) + '" placeholder="Téléphone" style="flex:0 0 130px;padding:8px 10px;border:1.5px solid #E2DCC8;border-radius:8px;font-size:13px" oninput="assoSetAdherentFieldQuiet(' + idx + ',\'telephone\',this.value)" onchange="assoSetAdherentField(' + idx + ',\'telephone\',this.value)">' +
-        '<input type="date" id="adhField-' + idx + '-dateAdhesion" value="' + esc(a.dateAdhesion) + '" title="Date d\'adhésion" style="flex:0 0 150px;padding:8px 10px;border:1.5px solid #E2DCC8;border-radius:8px;font-size:13px" onchange="assoSetAdherentDate(' + idx + ',this.value)">' +
+        '<input type="text" inputmode="numeric" autocomplete="off" maxlength="10" id="adhField-' + idx + '-dateAdhesion" value="' + esc(assoDateFr(a.dateAdhesion)) + '" placeholder="jj/mm/aaaa" title="Date d\'adhésion : tape 8 chiffres, par exemple 15122026" style="flex:0 0 120px;padding:8px 10px;border:1.5px solid #E2DCC8;border-radius:8px;font-size:13px" oninput="assoDateTyping(' + idx + ',this)" onblur="assoDateBlur(' + idx + ',this)">' +
         '<input type="text" id="adhField-' + idx + '-montantCotisation" value="' + esc(a.montantCotisation) + '" placeholder="Cotisation €" style="flex:0 0 100px;padding:8px 10px;border:1.5px solid #E2DCC8;border-radius:8px;font-size:13px" oninput="assoSetAdherentFieldQuiet(' + idx + ',\'montantCotisation\',this.value)" onchange="assoSetAdherentField(' + idx + ',\'montantCotisation\',this.value)">' +
         '<label style="display:flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:' + (a.cotisationPayee ? '#2C4432' : '#975a16') + ';white-space:nowrap"><input type="checkbox" id="adhField-' + idx + '-cotisationPayee" ' + (a.cotisationPayee ? 'checked' : '') + ' onchange="assoSetAdherentField(' + idx + ',\'cotisationPayee\',this.checked)"> ' + (a.cotisationPayee ? 'Cotisation payée' : 'Non payée') + '</label>' +
         '<select id="adhField-' + idx + '-statut" onchange="assoSetAdherentField(' + idx + ',\'statut\',this.value)" style="flex:0 0 100px;padding:8px 10px;border:1.5px solid #E2DCC8;border-radius:8px;font-size:13px">' +
