@@ -1549,37 +1549,106 @@ function ccShowCard(r){
   var h='<div class="wrap cc-wrap">'+ccHead()+'<div class="card big" style="margin-top:10px"><div class="em">🎁</div><h2>Ta carte est prête'+(r.nom?', '+esc(String(r.nom).split(' ')[0]):'')+' !</h2><p class="hint">'+(imp?'Ta carte imprimée part chez toi très vite. Voici déjà sa version numérique, à offrir tout de suite si tu veux.':'Imprime-la, découpe-la et offre-la. Tu la retrouves à tout moment avec le lien reçu par e-mail.')+'</p>'
    +'<div class="cc-code">'+esc(r.code)+'</div><p class="cc-sm">Valeur '+ccEuro((r.montant||0)/100)+' · valable jusqu’au '+esc(ccFr(r.expireAt))+'</p></div>'
    +'<canvas id="ccR" class="cc-card" style="margin-top:14px"></canvas><canvas id="ccV" class="cc-card" style="margin-top:12px"></canvas>'
-   +'<div class="card" style="margin-top:14px"><div class="cc-acts"><button class="btn" onclick="ccPdf()">⬇️ Carte en PDF</button><button class="btn" onclick="ccPng(\'recto\')" style="background:#fff;color:var(--green);border:1.5px solid var(--green)">Recto (image)</button><button class="btn" onclick="ccPng(\'verso\')" style="background:#fff;color:var(--green);border:1.5px solid var(--green)">Verso (image)</button><button class="btn" onclick="ccPrintPdf()" style="background:#fff;color:var(--green);border:1.5px solid var(--green)">🖨️ Imprimer</button></div>'
-   +'<p class="cc-sm">Papier épais conseillé (250 g). Imprime en taille réelle, sans « ajuster à la page ». La personne qui reçoit la carte entre simplement son numéro lors de son inscription sur co-NAÎTRE.</p></div>'+ccFoot()+'</div>';
+   +'<style>.cc-sm a{color:var(--green);font-weight:600}.cc-pick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0 4px}@media(max-width:560px){.cc-pick{grid-template-columns:1fr}}.cc-pick button{font-family:inherit;text-align:left;background:#fff;border:2px solid var(--border);border-radius:14px;padding:14px;cursor:pointer;color:var(--green);display:flex;flex-direction:column;gap:4px}.cc-pick button b{font-size:16px}.cc-pick button span{font-size:13px;color:#6b6a5c;font-weight:500}.cc-pick button.on{border-color:var(--green);background:var(--chip);box-shadow:0 0 0 3px rgba(63,93,70,.12)}.cc-steps{margin:12px 0 0;padding:0;list-style:none;counter-reset:s}.cc-steps li{counter-increment:s;position:relative;padding:10px 0 10px 40px;border-top:1px solid var(--border);font-size:14.5px;line-height:1.5}.cc-steps li:before{content:counter(s);position:absolute;left:0;top:10px;width:28px;height:28px;border-radius:50%;background:var(--green);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:14px}.cc-steps li small{display:block;color:#6b6a5c;font-size:13px;margin-top:3px}.cc-tip{background:var(--chip);border-radius:12px;padding:10px 12px;font-size:13.5px;line-height:1.45;margin-top:12px}</style>'
+   +'<div class="card" style="margin-top:14px"><h2 style="margin:0 0 4px;font-size:20px">🖨️ Imprime ta carte chez toi</h2><p class="hint" style="margin:0">Choisis ton cas : je te donne le bon fichier et la marche à suivre, pas à pas.</p>'
+   +'<div class="cc-pick"><button type="button" id="ccP1" onclick="ccPick(\'duplex\')"><b>🖨️ J’ai une imprimante recto-verso</b><span>Les deux faces s’impriment seules sur la même feuille.</span></button><button type="button" id="ccP2" onclick="ccPick(\'simple\')"><b>📄 Je n’ai pas d’imprimante recto-verso</b><span>Une seule face : on plie, on colle, c’est parfaitement net.</span></button></div>'
+   +'<div id="ccGuide"></div>'
+   +'<p class="cc-sm" style="margin-top:14px">La personne qui reçoit la carte entre simplement son numéro lors de son inscription sur co-NAÎTRE. Tu préfères une autre option ? <a href="#" onclick="ccPng(\'recto\');return false">Recto (image)</a> · <a href="#" onclick="ccPng(\'verso\');return false">Verso (image)</a>, à apporter par exemple dans une boutique de reprographie.</p></div>'+ccFoot()+'</div>';
   root().innerHTML=h;
   Promise.all([ccLoadFonts(),ccLoadImgs()]).then(function(){ccDraw(document.getElementById('ccR'),'recto',d);ccDraw(document.getElementById('ccV'),'verso',d);ccSendMail(r)});
 }
 function ccPng(side){var cv=document.createElement('canvas');ccDraw(cv,side,ccCardData());cv.toBlob(function(b){var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='carte-cadeau-co-naitre-'+side+'.png';document.body.appendChild(a);a.click();setTimeout(function(){a.remove()},1500)},'image/png')}
 function ccCardData(){var r=CC.card,p=r.perso||{};return {pour:p.pour||'',de:p.de||'',occTxt:p.occTxt||'',message:p.message||'',rmessage:p.recto||CC_RECTO_DEF[0],montant:(r.montant||0)/100,valid:ccFr(r.expireAt),code:r.code}}
-// PDF fait main : une page A4 avec la carte recto et la carte verso (15 × 10 cm), traits de découpe
-function ccPdfBytes(){
-  var d=ccCardData(),imgs=['recto','verso'].map(function(s){var cv=document.createElement('canvas');ccDraw(cv,s,d);var u=cv.toDataURL('image/jpeg',0.93).split(',')[1],bin=atob(u),a=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return {a:a,w:cv.width,h:cv.height}});
+// PDF fait main (A4, carte 15 × 10 cm). Deux modes :
+//  'duplex' : 2 pages, recto puis verso, carte centrée → imprimante recto-verso (reliure bord long)
+//  'simple' : 1 page, recto en haut et verso en bas (à l'envers), pli au milieu → on plie face imprimée vers l'extérieur et on colle
+function ccPdfBytes(mode){
+  mode=mode==='simple'?'simple':'duplex';
+  var d=ccCardData(),imgs=['recto','verso'].map(function(s){var cv=document.createElement('canvas');ccDraw(cv,s,d);var u=cv.toDataURL('image/jpeg',0.95).split(',')[1],bin=atob(u),a=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return {a:a,w:cv.width,h:cv.height}});
   var enc=new TextEncoder(),parts=[],off=0,xref=[];
   function w(x){var b=typeof x==='string'?enc.encode(x):x;parts.push(b);off+=b.length}
   function obj(n,body){xref[n]=off;w(n+' 0 obj\n');w(body);w('\nendobj\n')}
-  var W=595.28,H=841.89,cw=425.2,ch=cw/1.5,x=(W-cw)/2,y1=H-70-ch,y2=y1-ch-46;
-  var content='q '+cw+' 0 0 '+ch+' '+x+' '+y1+' cm /Im1 Do Q\nq '+cw+' 0 0 '+ch+' '+x+' '+y2+' cm /Im2 Do Q\n0.6 G 0.5 w [3 3] 0 d\n'
-   +(x-14)+' '+y1+' m '+(x-4)+' '+y1+' l S '+(x+cw+4)+' '+y1+' m '+(x+cw+14)+' '+y1+' l S '+(x-14)+' '+(y1+ch)+' m '+(x-4)+' '+(y1+ch)+' l S '+(x+cw+4)+' '+(y1+ch)+' m '+(x+cw+14)+' '+(y1+ch)+' l S\n'
-   +(x-14)+' '+y2+' m '+(x-4)+' '+y2+' l S '+(x+cw+4)+' '+y2+' m '+(x+cw+14)+' '+y2+' l S '+(x-14)+' '+(y2+ch)+' m '+(x-4)+' '+(y2+ch)+' l S '+(x+cw+4)+' '+(y2+ch)+' m '+(x+cw+14)+' '+(y2+ch)+' l S\n'
-   +'BT /F1 9 Tf 0.45 g '+x+' '+(H-40)+' Td (Carte cadeau co-NAITRE - recto en haut, verso en bas : decoupe, puis colle dos a dos.) Tj ET\n';
+  function f(v){return (Math.round(v*100)/100).toString()}
+  var W=595.28,H=841.89,cw=425.2,ch=283.47,x=(W-cw)/2,g=8,L=16; // g : écart du repère de coupe, L : longueur
+  function marks(y0,y1){ // repères de coupe aux 4 coins d'un rectangle x..x+cw, y0..y1 (hors de la carte)
+    var o='0.35 G 0.4 w [] 0 d\n';
+    [y0,y1].forEach(function(y){
+      o+=f(x-g-L)+' '+f(y)+' m '+f(x-g)+' '+f(y)+' l S '+f(x+cw+g)+' '+f(y)+' m '+f(x+cw+g+L)+' '+f(y)+' l S\n';
+    });
+    [x,x+cw].forEach(function(xx){
+      o+=f(xx)+' '+f(y0-g-L)+' m '+f(xx)+' '+f(y0-g)+' l S '+f(xx)+' '+f(y1+g)+' m '+f(xx)+' '+f(y1+g+L)+' l S\n';
+    });
+    return o;
+  }
+  var pages=[];
+  if(mode==='duplex'){
+    var y=(H-ch)/2;
+    pages.push('q '+f(cw)+' 0 0 '+f(ch)+' '+f(x)+' '+f(y)+' cm /Im1 Do Q\n'+marks(y,y+ch));
+    pages.push('q '+f(cw)+' 0 0 '+f(ch)+' '+f(x)+' '+f(y)+' cm /Im2 Do Q\n'+marks(y,y+ch));
+  }else{
+    var yf=H/2; // ligne de pli ; recto au-dessus, verso (tourné de 180°) en dessous
+    var c='q '+f(cw)+' 0 0 '+f(ch)+' '+f(x)+' '+f(yf)+' cm /Im1 Do Q\n'
+     +'q '+f(-cw)+' 0 0 '+f(-ch)+' '+f(x+cw)+' '+f(yf)+' cm /Im2 Do Q\n'
+     +marks(yf-ch,yf+ch)
+     +'0.35 G 0.5 w [4 3] 0 d '+f(x-g-L)+' '+f(yf)+' m '+f(x-g)+' '+f(yf)+' l S '+f(x+cw+g)+' '+f(yf)+' m '+f(x+cw+g+L)+' '+f(yf)+' l S\n'
+     +'BT /F1 8 Tf 0.4 g '+f(x-g-L-2)+' '+f(yf+4)+' Td (PLI) Tj ET\n'
+     +'BT /F1 8 Tf 0.45 g '+f(x)+' '+f(H-34)+' Td (Carte cadeau co-NAITRE - decoupe le rectangle, plie sur le pointille face imprimee vers l\'exterieur, colle.) Tj ET\n';
+    pages.push(c);
+  }
+  var n=pages.length,first=3+n*0; // objets : 1 catalogue, 2 pages, 3 police, 4-5 images, puis (contenu, page) par page
   w('%PDF-1.4\n');
-  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');obj(2,'<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
-  obj(3,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+W+' '+H+'] /Resources << /XObject << /Im1 4 0 R /Im2 5 0 R >> /Font << /F1 7 0 R >> >> /Contents 6 0 R >>');
-  [4,5].forEach(function(n,i){var im=imgs[i];xref[n]=off;w(n+' 0 obj\n<< /Type /XObject /Subtype /Image /Width '+im.w+' /Height '+im.h+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+im.a.length+' >>\nstream\n');w(im.a);w('\nendstream\nendobj\n')});
-  obj(6,'<< /Length '+enc.encode(content).length+' >>\nstream\n'+content+'endstream');obj(7,'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
-  var xo=off;w('xref\n0 8\n0000000000 65535 f \n');for(var n=1;n<=7;n++)w(String(xref[n]).padStart(10,'0')+' 00000 n \n');
-  w('trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n'+xo+'\n%%EOF');
+  var kids=[];for(var i=0;i<n;i++)kids.push((8+i*2)+' 0 R');
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');obj(2,'<< /Type /Pages /Kids ['+kids.join(' ')+'] /Count '+n+' >>');
+  obj(3,'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  [4,5].forEach(function(k,i){var im=imgs[i];xref[k]=off;w(k+' 0 obj\n<< /Type /XObject /Subtype /Image /Width '+im.w+' /Height '+im.h+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+im.a.length+' >>\nstream\n');w(im.a);w('\nendstream\nendobj\n')});
+  // objets 6-7 réservés (inutilisés) pour garder des numéros simples
+  obj(6,'<< >>');obj(7,'<< >>');
+  pages.forEach(function(ct,i){
+    obj(8+i*2,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+W+' '+H+'] /Resources << /XObject << /Im1 4 0 R /Im2 5 0 R >> /Font << /F1 3 0 R >> >> /Contents '+(9+i*2)+' 0 R >>');
+    obj(9+i*2,'<< /Length '+enc.encode(ct).length+' >>\nstream\n'+ct+'endstream');
+  });
+  var last=9+(n-1)*2,xo=off;w('xref\n0 '+(last+1)+'\n0000000000 65535 f \n');for(var k=1;k<=last;k++)w(String(xref[k]).padStart(10,'0')+' 00000 n \n');
+  w('trailer\n<< /Size '+(last+1)+' /Root 1 0 R >>\nstartxref\n'+xo+'\n%%EOF');
   var tot=new Uint8Array(off),p=0;parts.forEach(function(b){tot.set(b,p);p+=b.length});return tot;
 }
-function ccPdf(){var b=new Blob([ccPdfBytes()],{type:'application/pdf'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='carte-cadeau-co-naitre.pdf';document.body.appendChild(a);a.click();setTimeout(function(){a.remove()},1500)}
-function ccPrintPdf(){var b=new Blob([ccPdfBytes()],{type:'application/pdf'}),u=URL.createObjectURL(b),w=window.open(u,'_blank');if(!w)ccPdf()}
+function ccPdf(mode){var b=new Blob([ccPdfBytes(mode)],{type:'application/pdf'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=mode==='simple'?'carte-cadeau-co-naitre-a-plier.pdf':'carte-cadeau-co-naitre-recto-verso.pdf';document.body.appendChild(a);a.click();setTimeout(function(){a.remove()},1500)}
+function ccPrintPdf(mode){var b=new Blob([ccPdfBytes(mode)],{type:'application/pdf'}),u=URL.createObjectURL(b),w=window.open(u,'_blank');if(!w)ccPdf(mode)}
+// ── choix « avec / sans imprimante recto-verso » + marche à suivre complète ──
+function ccPick(m){
+  var p1=document.getElementById('ccP1'),p2=document.getElementById('ccP2'),g=document.getElementById('ccGuide');if(!g)return;
+  p1.className=m==='duplex'?'on':'';p2.className=m==='simple'?'on':'';
+  var btns='<div class="cc-acts"><button class="btn" onclick="ccPdf(\''+m+'\')">⬇️ Télécharger le PDF'+(m==='simple'?' à plier':' recto-verso')+'</button><button class="btn" onclick="ccPrintPdf(\''+m+'\')" style="background:#fff;color:var(--green);border:1.5px solid var(--green)">👁️ Ouvrir pour imprimer</button></div>';
+  var open='<li><b>Ouvre le PDF avec Adobe Acrobat Reader (gratuit) ou Aperçu sur Mac</b>, plutôt que dans le navigateur : tous les réglages d’impression y sont.<small>Dans Chrome, clique sur « Imprimer » depuis le visionneur fonctionne aussi, mais vérifie bien les réglages ci-dessous.</small></li>';
+  var test=function(t){return '<li><b>Fais un essai sur une feuille ordinaire.</b> '+t+'<small>Compte 2 minutes : cela évite de gâcher le beau papier.</small></li>'};
+  var html;
+  if(m==='duplex'){
+    html=btns+'<ol class="cc-steps">'
+     +'<li><b>Prépare ton papier.</b> Blanc, mat ou satiné, le plus épais que ton imprimante accepte (160 à 250 g : une vraie carte rigide). Un papier ordinaire de 80 g fonctionne aussi, la carte sera simplement plus souple.</li>'
+     +open
+     +'<li><b>Dans la fenêtre d’impression, règle :</b><small>• Taille : <b>« Taille réelle » ou « 100 % »</b> (jamais « Ajuster à la page »)<br>• Pages : toutes (2 pages : recto, puis verso)<br>• Couleur, qualité <b>haute / photo</b>, type de papier « épais » ou « mat » si proposé<br>• <b>Recto-verso : coché</b>, sens <b>« Retourner sur le bord long »</b> (aussi appelé « reliure bord long » ou « Long-edge »)</small></li>'
+     +test('Place-la devant une fenêtre ou une lampe : le recto et le verso doivent se superposer exactement. Si le verso est à l’envers, change « bord long » en « bord court » (ou l’inverse) et réessaie.')
+     +'<li><b>Imprime sur ton beau papier</b>, laisse sécher 1 à 2 minutes sans toucher l’encre.</li>'
+     +'<li><b>Découpe</b> avec un cutter et une règle métallique (sur un tapis de découpe), ou un massicot : joins chaque paire de repères fins situés dans les marges. Les repères sont hors de la carte, donc rien ne s’imprime dessus.<small>Pour des coins arrondis, une perforatrice de coin 3 mm ou de bons ciseaux suffisent.</small></li>'
+     +'</ol><div class="cc-tip">💡 <b>Rendu encore plus pro :</b> apporte ce PDF sur une clé ou par e-mail dans une boutique de reprographie, en demandant un « recto-verso sur carton 250–300 g, coupé en 15 × 10 cm ».</div>';
+  }else{
+    html=btns+'<ol class="cc-steps">'
+     +'<li><b>Prépare ton papier.</b> Blanc, mat ou satiné, de <b>120 à 160 g</b>. Pas plus épais : il va être plié puis collé, ce qui double l’épaisseur (la carte finale fera 240 à 320 g, bien rigide).</li>'
+     +open
+     +'<li><b>Dans la fenêtre d’impression, règle :</b><small>• 1 seule page (recto en haut, verso en bas)<br>• Taille : <b>« Taille réelle » ou « 100 % »</b> (jamais « Ajuster à la page »)<br>• Couleur, qualité <b>haute / photo</b><br>• Recto-verso : <b>décoché</b></small></li>'
+     +test('Vérifie que rien n’est coupé sur les bords.')
+     +'<li><b>Imprime sur ton beau papier.</b> Tu obtiens un grand rectangle de 15 × 20 cm : la carte (recto) en haut, et le verso <b>à l’envers</b> en bas. C’est voulu : il se remet à l’endroit au pliage.</li>'
+     +'<li><b>Découpe le grand rectangle</b> en suivant les repères fins aux 4 coins (cutter et règle, ou massicot). <b>Ne coupe pas le pointillé du milieu : c’est le pli.</b></li>'
+     +'<li><b>Marque le pli :</b> pose une règle sur le pointillé et passe le dos d’une cuillère ou un stylo sans encre dessus, avec une légère pression. Le papier plie net, sans craqueler.</li>'
+     +'<li><b>Plie face imprimée vers l’extérieur</b> (le blanc est à l’intérieur) : tu as le recto d’un côté et le verso de l’autre.</li>'
+     +'<li><b>Colle les deux moitiés l’une contre l’autre</b> avec un bâton de colle (type UHU) étalé jusqu’aux bords, ou du ruban adhésif double face. Presse sous un gros livre pendant 10 minutes.</li>'
+     +'<li><b>Finis les bords</b> : si besoin, rogne 1 mm au cutter sur les 3 côtés non pliés pour des bords bien nets et alignés. Coins arrondis en option (perforatrice de coin 3 mm).</li>'
+     +'</ol><div class="cc-tip">💡 Le côté plié donne un bord parfaitement aligné, comme si la carte avait été imprimée recto-verso.</div>';
+  }
+  g.innerHTML=html;
+  try{g.scrollIntoView({behavior:'smooth',block:'nearest'})}catch(e){}
+}
 // ── e-mail de confirmation (une seule fois par achat) + alerte à Anaïs si elle l'a activée ──
-var CC_MAIL_DEF={sujet:'Ta carte cadeau co-NAÎTRE est prête 🎁',corps:'Bonjour {{prenom}},\n\nMerci ! Ta carte cadeau co-NAÎTRE de {{montant}} est prête.\n\nSon numéro : {{code_carte}}\nValable jusqu’au {{validite}}.\n\nTu peux la retrouver, la télécharger en PDF et l’imprimer à tout moment ici :\n{{lien_carte}}\n\nLa personne qui la reçoit entre simplement ce numéro lors de son inscription sur co-NAÎTRE : le montant est déduit, et ce qui reste est conservé pour plus tard.\n\nAnaïs'};
+var CC_MAIL_DEF={sujet:'Ta carte cadeau co-NAÎTRE est prête 🎁',corps:'Bonjour {{prenom}},\n\nMerci ! Ta carte cadeau co-NAÎTRE de {{montant}} est prête.\n\nSon numéro : {{code_carte}}\nValable jusqu’au {{validite}}.\n\nTu peux la retrouver et l’imprimer à tout moment ici (avec ou sans imprimante recto-verso, la marche à suivre est expliquée pas à pas) :\n{{lien_carte}}\n\nLa personne qui la reçoit entre simplement ce numéro lors de son inscription sur co-NAÎTRE : le montant est déduit, et ce qui reste est conservé pour plus tard.\n\nAnaïs'};
 function ccSendMail(r){
   if(!db||!r||!r.email)return;
   var sid=Q.get('sid');if(!sid)return;
