@@ -24633,17 +24633,14 @@ alert('📧 Tri automatique toutes les 2h, de 7h à 21h.\n\nSi l\'app Claude ét
         if (!(a.email || '').trim()) {
           out += '<button onclick="resaCopyLink(' + jsAttr(a.resaCode) + ')" style="padding:6px 12px;background:#fff;border:1px solid #9ae6b4;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;color:#2C4432">📋 Copier son lien direct (pas d\'email)</button>';
         }
-        out += '<span style="display:inline-flex;gap:4px;align-items:center">';
-        out += '<input type="number" min="1" value="' + total + '" id="resaRenewN-' + idx + '-' + type + '" title="Nombre de séances à créditer" style="width:56px;padding:5px 6px;border:1.5px solid #E2DCC8;border-radius:6px;font-size:12px">';
-        out += '<button onclick="resaRenewCarte(' + idx + ',' + jsAttr(type) + ')" style="padding:6px 10px;background:#f7fafc;border:1px solid #cbd5e0;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;color:#3E4A3A">➕ Créditer</button>';
+        out += '<span style="display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap" title="Corrige le nombre de séances restantes ; la taille de la carte (ex. 10) ne change pas">';
+        out += '<button onclick="resaStepCarte(' + idx + ',' + jsAttr(type) + ',-1)" title="Retirer 1 séance restante" style="padding:5px 10px;background:#fff5f5;border:1px solid #fed7d7;border-radius:6px;font-size:14px;font-weight:700;cursor:pointer;color:#c53030;line-height:1">−</button>';
+        out += '<input type="number" min="0" value="' + restantes + '" id="resaRestN-' + idx + '-' + type + '" title="Séances restantes" onchange="resaSetCarte(' + idx + ',' + jsAttr(type) + ',\'restantes\',this.value)" style="width:54px;padding:5px 6px;border:1.5px solid #E2DCC8;border-radius:6px;font-size:13px;font-weight:700;text-align:center">';
+        out += '<span style="font-size:12px;color:#66735F">sur</span>';
+        out += '<input type="number" min="1" value="' + total + '" id="resaTotN-' + idx + '-' + type + '" title="Taille de la carte (10 pour une carte 10 séances)" onchange="resaSetCarte(' + idx + ',' + jsAttr(type) + ',\'total\',this.value)" style="width:54px;padding:5px 6px;border:1.5px solid #E2DCC8;border-radius:6px;font-size:13px;text-align:center">';
+        out += '<button onclick="resaStepCarte(' + idx + ',' + jsAttr(type) + ',1)" title="Ajouter 1 séance restante" style="padding:5px 10px;background:#E7EEE1;border:1px solid #c6f0d5;border-radius:6px;font-size:14px;font-weight:700;cursor:pointer;color:#2C4432;line-height:1">+</button>';
         out += '</span>';
-        // Correction manuelle du solde (ex. carte remise à zéro par erreur, séance faite sans passer par
-        // la réservation en ligne...) : déduit N séances de "restantes" SANS toucher au total acheté —
-        // à l'inverse de "Créditer" ci-dessus, qui augmente les deux.
-        out += '<span style="display:inline-flex;gap:4px;align-items:center">';
-        out += '<input type="number" min="1" value="1" id="resaDeductN-' + idx + '-' + type + '" title="Nombre de séances à déduire" style="width:48px;padding:5px 6px;border:1.5px solid #E2DCC8;border-radius:6px;font-size:12px">';
-        out += '<button onclick="resaDeductCarte(' + idx + ',' + jsAttr(type) + ')" style="padding:6px 10px;background:#fff5f5;border:1px solid #fed7d7;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;color:#c53030">➖ Déduire</button>';
-        out += '</span>';
+        out += '<button onclick="resaNewCarte(' + idx + ',' + jsAttr(type) + ')" title="Elle rachète une carte : on repart à ' + defaultTotal + ' séances (ses séances restantes sont gardées)" style="padding:6px 10px;background:#f7fafc;border:1px solid #cbd5e0;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;color:#3E4A3A">🔄 Nouvelle carte</button>';
       }
       out += '</div>';
     });
@@ -25098,6 +25095,38 @@ alert('📧 Tri automatique toutes les 2h, de 7h à 21h.\n\nSi l\'app Claude ét
   // (jamais du total acheté), pour corriger une carte qui affiche un solde faux : par exemple une
   // remise à zéro accidentelle, ou une séance faite sur place sans être passée par une réservation en
   // ligne (donc jamais décomptée automatiquement). Ne descend jamais sous 0.
+  function resaSetCarte(idx, type, field, value) {
+    var list = getAssoAdherents(), a = list[idx];
+    if (!a || !a.resaCode) return;
+    var n = parseInt(value, 10); if (isNaN(n) || n < 0) n = 0;
+    if (!a.cartes) a.cartes = {};
+    var c = a.cartes[type] || { total: 0, restantes: 0 }, tot = c.total || 0, rest = c.restantes || 0;
+    if (field === 'total') { tot = Math.max(1, n); if (rest > tot) rest = tot; }
+    else { rest = n; if (rest > tot) tot = rest; }
+    a.cartes[type] = { total: tot, restantes: rest };
+    saveAssoAdherents(list);
+    if (dashFbDB) dashFbDB.ref('reservations/clients/' + a.resaCode + '/cartes/' + type).update({ total: tot, restantes: rest }).catch(function() {});
+    renderAssoAdherents();
+    showToast('🎟️ ' + (a.nom || 'Carte') + ' : ' + rest + ' / ' + tot + ' séances restantes');
+  }
+  function resaStepCarte(idx, type, d) {
+    var a = getAssoAdherents()[idx]; if (!a) return;
+    var c = (a.cartes && a.cartes[type]) || { total: 0, restantes: 0 };
+    resaSetCarte(idx, type, 'restantes', Math.max(0, (c.restantes || 0) + d));
+  }
+  function resaNewCarte(idx, type) {
+    var list = getAssoAdherents(), a = list[idx];
+    if (!a || !a.resaCode) return;
+    var def = resaDefaultCarteTotal(resaAdherentCarteFormuleForType(a, type));
+    var c = (a.cartes && a.cartes[type]) || { total: 0, restantes: 0 }, left = c.restantes || 0, nt = left + def;
+    if (!window.confirm((a.nom || 'Cette adhérente') + ' a encore ' + left + ' séance(s). Ajouter une nouvelle carte de ' + def + ' : elle aura ' + nt + ' séances restantes sur ' + nt + '. Continuer ?')) return;
+    if (!a.cartes) a.cartes = {};
+    a.cartes[type] = { total: nt, restantes: nt };
+    saveAssoAdherents(list);
+    if (dashFbDB) dashFbDB.ref('reservations/clients/' + a.resaCode + '/cartes/' + type).update({ total: nt, restantes: nt }).catch(function() {});
+    renderAssoAdherents();
+    showToast('🔄 Nouvelle carte : ' + nt + ' / ' + nt + ' séances');
+  }
   function resaDeductCarte(idx, type) {
     var list = getAssoAdherents();
     var a = list[idx];
