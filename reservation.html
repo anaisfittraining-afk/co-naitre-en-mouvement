@@ -721,6 +721,20 @@ function resHasAbonnementType(slotType) {
   var types = (RES_CLIENT && RES_CLIENT.abonnementTypes) || [];
   return types.indexOf('both') !== -1 || types.indexOf(slotType) !== -1;
 }
+// 🎥 Pilates live INCLUS pour les adhérentes devenues clientes co-NAÎTRE (fiche liée à une cliente : le tableau de bord écrit
+// apps.espace sur leur fiche) qui suivent le présentiel — abonnement présentiel/complet, carte de séances présentiel ou séance à
+// l'unité (= carte de 1 séance) — ET pour les clientes de l'accompagnement co-NAÎTRE complet / réduit (apps.lives).
+// Une adhérente qui n'est PAS cliente co-NAÎTRE garde ses droits habituels (Pass Complet / en ligne, ou réservation du créneau).
+// Mêmes droits pour les replays (resHasReplays) ; sinon ils restent réservés au Pass Complet.
+function resHasPresentiel() {
+  var c = window.RES_CLIENT; if (!c) return false;
+  var t = c.abonnementTypes || [];
+  return t.indexOf('both') !== -1 || t.indexOf('presentiel') !== -1 || !!(c.cartes && c.cartes.presentiel);
+}
+function resIsCoNaitre() { var c = window.RES_CLIENT; return !!(c && c.apps && (c.apps.espace || c.apps.lives)); }
+function resHasAccompagnement() { return !!(window.RES_CLIENT && window.RES_CLIENT.apps && window.RES_CLIENT.apps.lives); }
+function resHasReplays() { return !!(window.RES_CLIENT && (resHasAbonnementType('both') || resHasAccompagnement() || (resIsCoNaitre() && resHasPresentiel()))); }
+function resHasLives() { return !!(window.RES_CLIENT && (resHasAbonnementType('en_ligne') || resHasAccompagnement() || (resIsCoNaitre() && resHasPresentiel()))); }
 // Libellé et liste des lieux présentiel — co-NAÎTRE en mouvement propose ses séances en présentiel à
 // deux endroits distincts, chacun avec sa propre inscription/tarification (Fitness Park passe par le
 // CRM d'Anaïs, Desvres reste géré depuis l'onglet Adhérents) ; 'desvres' reste la valeur par défaut
@@ -1478,7 +1492,7 @@ var RES_REPLAYS = {};
 function resRenderReplays() {
   var card = document.getElementById('replaysCard');
   var body = document.getElementById('replaysBody');
-  var eligible = !!(RES_CLIENT && resHasAbonnementType('both'));
+  var eligible = resHasReplays();
   if (!eligible) {
     // Pas d'abonnement Pilates live : au lieu de masquer les replays, on renvoie vers l'abonnement.
     card.style.display = '';
@@ -1516,7 +1530,7 @@ function resRenderLiveCard() {
   var card = document.getElementById('liveCard');
   var body = document.getElementById('liveCardBody');
   var today = resTodayISO();
-  var hasOnlinePass = !!(RES_CLIENT && resHasAbonnementType('en_ligne'));
+  var hasOnlinePass = resHasLives();
   var lives = Object.keys(RES_CRENEAUX)
     .map(function(id) { return Object.assign({ id: id }, RES_CRENEAUX[id]); })
     .filter(function(s) {
@@ -1570,6 +1584,9 @@ function resRenderFormule() {
     var etat = rest <= 0 ? '<span style="color:var(--rose)">⚠️ Carte épuisée</span>' : (rest <= 2 ? '<span style="color:var(--rose)">⚠️ Plus que ' + rest + ' séance' + (rest > 1 ? 's' : '') + '</span>' : '<span style="color:#2C6B3F">✅ ' + rest + ' séance' + (rest > 1 ? 's' : '') + ' restante' + (rest > 1 ? 's' : '') + '</span>');
     out += line('🎟️ ' + esc(nomC), det2, '<div style="margin-top:6px;font-size:14px;font-weight:700">' + etat + (total ? ' <span style="font-weight:600;color:var(--muted)">sur ' + total + '</span>' : '') + '</div>' + bar);
   });
+  if (resHasLives() && !(abos.indexOf('both') !== -1 || abos.indexOf('en_ligne') !== -1)) {
+    out += line('🎥 Pilates live inclus', 'Tu peux aussi suivre les Pilates en direct : le lien du live apparaît sur ton accueil le jour J.' + (resHasReplays() ? ' Les replays sont inclus : tu les retrouves dans « Séances » → « Replays ».' : ''));
+  }
   if (!out) out = '<p class="card-hint" style="margin:0">Aucune formule active pour le moment. Écris à Anaïs si tu penses que c\'est une erreur.</p>';
   body.innerHTML = out;
   card.style.display = '';
