@@ -346,15 +346,17 @@ body { background: transparent !important; }
   <div class="card" id="parCard" style="display:none">
     <div class="card-body">
       <div style="font-weight:700;margin:0 0 6px">📖 Comment fonctionne l'appli</div>
+      <!--PARCARD-->
       <p class="card-hint" style="margin:0 0 10px">Les gros ronds de l'accueil et les boutons du bas ouvrent chacun une partie de l'appli. Pour revenir en arrière, touche « ‹ Retour » en haut de l'écran.</p>
       <details class="par-det" open><summary>📅 Séances et événements</summary><ul>
         <li><b>Réserver</b> : choisis ton créneau parmi les séances de ton lieu. Tes réservations déjà faites sont tout en haut : tu peux les annuler, ou te mettre en liste d'attente quand une séance est complète.</li>
         <li><b>Événements</b> : les ateliers et rendez-vous spéciaux, avec inscription directe.</li>
-        <li><b>Replays</b> : revoir les cours en ligne quand tu veux.</li></ul></details>
+        <li><b>Replays</b> : revoir les cours en ligne quand tu veux (selon ta formule : Pass complet, accompagnement, ou adhérente du présentiel devenue cliente co-NAÎTRE).</li></ul></details>
       <details class="par-det"><summary>🌿 Mon espace</summary><ul>
         <li><b>Ma formule</b> : ton abonnement ou ta carte, le nombre de séances qu'il te reste et la date de fin.</li>
         <li data-own="1"><b>Mes factures</b> : retrouve et télécharge tes factures en PDF.</li>
         <li data-own="1"><b>RDV urgent</b> : une demande de rendez-vous rapide avec Anaïs.</li>
+        <li><b>Pilates live inclus</b> : si ta formule comprend les lives, le lien du live apparaît sur ton accueil le jour J et les replays sont inclus quand ta formule les comprend.</li>
         <li><b>Écrire à Anaïs</b> : une question, un souci d'horaire ? Elle te répond dès qu'elle le peut (ce n'est pas un chat en direct).</li></ul></details>
       <details class="par-det" data-own="1"><summary>🛍️ Mes boutiques</summary><ul>
         <li><b>Guidance</b> : un temps individuel avec Anaïs autour d'un tirage de cartes.</li>
@@ -364,6 +366,7 @@ body { background: transparent !important; }
         <li>Découvre Mon espace co-NAÎTRE (suivi et travail intérieur) et co-NAÎTRE son foyer (la maison à plusieurs), avec une courte vidéo de présentation. Cet onglet disparaît si tu as déjà les deux.</li></ul></details>
       <details class="par-det"><summary>🎄 Calendrier de l'Avent</summary><ul>
         <li>Du 1er au 24 décembre, ta case du jour apparaît tout en haut de l'accueil.</li></ul></details>
+      <!--/PARCARD-->
       <div id="pushBox" style="margin-top:18px;padding-top:14px;border-top:1px solid #E2DCC8"></div>
     </div>
   </div>
@@ -2611,6 +2614,57 @@ function resLiveRenderReplays() {
   });
   body.innerHTML = out;
 }
+
+// ── Personnalisation de la page par Anaïs (nom / icône / photo / masquer chaque carte), réglée depuis le tableau de bord ──
+var MV_ACC_IDS = ['msgCard','guidCard','ritCard','urgCard','carteCard','abonnementCard','formuleCard','factCard','mesResaCard','annuleesCard','waitlistCard','choixCard','evenementsCard','replaysCard','liveCard','liveNextCard','liveReplaysCard','parCard'];
+var MV_ACC_CFG = {}, MV_ACC_PH = {}, MV_ACC_PHAT = {};
+function mvAccApply() {
+  try {
+    var css = '';
+    MV_ACC_IDS.forEach(function(id) {
+      var c = MV_ACC_CFG['m_' + id] || {}, ph = (c.photo && MV_ACC_PH[id]) || '';
+      var card = document.getElementById(id); if (!card) return;
+      if (c.masquer === true) css += '#' + id + '{display:none!important}';
+      var hd = card.querySelector('.card-header'); if (!hd) return;
+      var acc = hd.querySelector('.accent'), h2 = hd.querySelector('h2');
+      if (!card._o) card._o = { acc: acc ? acc.innerHTML : null, h2: h2 ? h2.textContent : null };
+      var clean = function(t) { return String(t || '').replace(/[<>&"]/g, ''); };
+      if (acc) {
+        if (ph) acc.innerHTML = '<img class="bd" alt="" src="' + ph + '" style="height:46px;width:46px;object-fit:cover;border-radius:50%">';
+        else if (c.icone) acc.textContent = c.icone;
+        else if (c.label && !h2) acc.innerHTML = '';
+        else if (card._oc) acc.innerHTML = card._o.acc;
+      }
+      if (c.label) {
+        if (!h2 && acc) { h2 = document.createElement('h2'); acc.parentNode.insertBefore(h2, acc.nextSibling); h2.setAttribute('data-mvadd', '1'); }
+        if (h2) h2.textContent = clean(c.label);
+      } else if (h2) {
+        if (h2.getAttribute('data-mvadd')) h2.parentNode.removeChild(h2); else if (card._o.h2 !== null && card._oc) h2.textContent = card._o.h2;
+      }
+      card._oc = !!(ph || c.icone || c.label);
+    });
+    var st = document.getElementById('mvAccStyle');
+    if (!st) { st = document.createElement('style'); st.id = 'mvAccStyle'; document.head.appendChild(st); }
+    st.textContent = css;
+  } catch (e) {}
+}
+function resLoadAccueil() {
+  if (!resDB) return;
+  try {
+    resDB.ref('epanouissement_global/accueil').on('value', function(sn) {
+      MV_ACC_CFG = sn.val() || {};
+      MV_ACC_IDS.forEach(function(id) {
+        var c = MV_ACC_CFG['m_' + id] || {};
+        if (c.photo && MV_ACC_PHAT[id] !== (c.pat || '1')) {
+          MV_ACC_PHAT[id] = c.pat || '1';
+          resDB.ref('epanouissement_global/accueil_icons/m_' + id).once('value').then(function(s2) { var x = s2.val(); MV_ACC_PH[id] = (x && x.dataUrl) || ''; mvAccApply(); }).catch(function() {});
+        }
+      });
+      mvAccApply();
+    });
+    [1200, 3500, 9000].forEach(function(ms) { setTimeout(mvAccApply, ms); });
+  } catch (e) {}
+}
 function resShowLiveOnly() {
   document.body.classList.add('live-only');
   resShowBanner('🧘 Tes Pilates live et tes replays');
@@ -2624,6 +2678,7 @@ function resInit() {
     if (!firebase.apps || !firebase.apps.length) firebase.initializeApp(RES_FIREBASE_CONFIG);
     resDB = firebase.database();
     try { resLoadTunnelConfig(); } catch (e) {}
+    try { resLoadAccueil(); } catch (e) {}
   } catch (e) { resShowError('Impossible de charger la page de réservation pour le moment.'); return; }
 
   if (RES_LIVE_ONLY) { resShowLiveOnly(); return; } // dates de live + replays seulement, sans identification
