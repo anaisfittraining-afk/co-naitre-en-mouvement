@@ -1657,6 +1657,7 @@ function resRenderAll() {
   resRenderWaitlist();
   resRenderReplays();
   resRenderEvenements();
+  try { resPushSyncProfile(); if (document.getElementById('pushBox') && document.getElementById('pushBox').innerHTML) resPushRender(); } catch (e) {}
 }
 
 function confirmBooking() {
@@ -2099,6 +2100,31 @@ function resPushLoadSdk() {
   });
 }
 function resPushPath(tok) { return 'epanouissement_global/push_clientes/mouv_' + RES_CODE + '/' + resPushHash(tok); }
+// Rappels des Pilates live (21/12/2026) : le matin du live vers 8 h et 1 h avant, comme dans Mon espace co-NAÎTRE.
+// La fonction Firebase des rappels lit « live » (a-t-elle accès au live ?) et « ev » (rappels voulus ?) sur le jeton de l'appareil.
+function resPushEvOn() { try { return localStorage.getItem(resPushKey('ev')) !== '0'; } catch (e) { return true; } }
+function resPushLiveOk() {
+  try {
+    if (resHasLives()) return true;
+    var today = resTodayISO(), next = null;
+    Object.keys(RES_CRENEAUX || {}).forEach(function(id) { var s = RES_CRENEAUX[id] || {}; if (s.type === 'en_ligne' && s.date && s.date >= today && (!next || (s.date + (s.heure || '')) < (next.date + (next.heure || '')))) next = s; });
+    return !!(next && RES_CODE && ((next.carteBookings && next.carteBookings[RES_CODE]) || (next.essaiBookings && next.essaiBookings[RES_CODE]) || (next.abonnementChoix && next.abonnementChoix[RES_CODE])));
+  } catch (e) { return false; }
+}
+var RES_PUSH_PROF = '';
+function resPushSyncProfile() {
+  try {
+    if (!RES_CODE || !resDB || resPushState() !== 'on') return;
+    var tok = localStorage.getItem(resPushKey('tok')) || ''; if (!tok) return;
+    var pr = { live: resPushLiveOk(), ev: resPushEvOn() }, sig = JSON.stringify(pr); if (sig === RES_PUSH_PROF) return;
+    RES_PUSH_PROF = sig;
+    resDB.ref(resPushPath(tok)).update(pr).catch(function() { RES_PUSH_PROF = ''; });
+  } catch (e) {}
+}
+function resPushSetEv(on) {
+  try { localStorage.setItem(resPushKey('ev'), on ? '1' : '0'); } catch (e) {}
+  RES_PUSH_PROF = ''; resPushSyncProfile();
+}
 function resPushHelpHtml() {
   var ios = resPushIos(), and = /android/i.test(navigator.userAgent || ''), pc = !ios && !and;
   function d(open, t, inner) { return '<details class="par-det"' + (open ? ' open' : '') + '><summary>' + t + '</summary>' + inner + '</details>'; }
@@ -2111,12 +2137,12 @@ function resPushHelpHtml() {
 function resPushRender() {
   var box = document.getElementById('pushBox'); if (!box || !RES_CODE) return;
   var st = resPushState(), body = '';
-  if (st === 'on') body = '<p class="card-hint" style="margin:0 0 10px">✅ Activées sur cet appareil.</p>' + (window.avtNotifHtml ? avtNotifHtml(avtNotifOn()) : '') + '<button class="btn-confirm" style="background:#fff;color:#3F5D46;border:1.5px solid #3F5D46" onclick="resPushDisable()">Désactiver les notifications</button>';
+  if (st === 'on') body = '<p class="card-hint" style="margin:0 0 10px">✅ Activées sur cet appareil.</p>' + (resPushLiveOk() ? '<label style="display:flex;gap:8px;align-items:flex-start;font-size:13.5px;line-height:1.4;margin:0 0 12px;cursor:pointer"><input type="checkbox" ' + (resPushEvOn() ? 'checked ' : '') + 'onchange="resPushSetEv(this.checked)" style="margin-top:3px"><span>Un rappel le matin d\'un Pilates live (vers 8 h) et 1 h avant</span></label>' : '') + (window.avtNotifHtml ? avtNotifHtml(avtNotifOn()) : '') + '<button class="btn-confirm" style="background:#fff;color:#3F5D46;border:1.5px solid #3F5D46" onclick="resPushDisable()">Désactiver les notifications</button>';
   else if (st === 'off') body = '<button class="btn-confirm" onclick="resPushEnable()">Activer les notifications</button>';
   else if (st === 'denied') body = '<p class="card-hint" style="margin:0">Les notifications sont bloquées pour cette page. Suis les étapes de ton téléphone ci-dessous pour les autoriser, puis recharge l\'appli.</p>';
   else if (st === 'ios-install') body = '<p class="card-hint" style="margin:0">Sur iPhone, il faut d\'abord ajouter l\'appli à ton écran d\'accueil : suis les étapes « iPhone » ci-dessous, puis rouvre l\'appli depuis son icône. Le bouton d\'activation apparaîtra ici.</p>';
   else body = '<p class="card-hint" style="margin:0">Ce navigateur ne permet pas les notifications. Ouvre l\'appli dans Chrome (Android, ordinateur) ou dans Safari (iPhone, après l\'avoir ajoutée à l\'écran d\'accueil).</p>';
-  box.innerHTML = '<div style="font-weight:700;margin:0 0 6px">🔔 Notifications</div><p class="card-hint" style="margin:0 0 10px">Reçois une notification quand Anaïs te répond' + (window.avtNotifHtml ? ', et du 1er au 24 décembre ta case du calendrier de l\'Avent' : '') + '. Aucun message promotionnel, et jamais le contenu de tes messages. Tu peux tout couper quand tu veux.</p>' + body + (RES_PUSH_MSG ? '<p class="card-hint" style="margin:10px 0 0">' + RES_PUSH_MSG + '</p>' : '') + resPushHelpHtml();
+  box.innerHTML = '<div style="font-weight:700;margin:0 0 6px">🔔 Notifications</div><p class="card-hint" style="margin:0 0 10px">Reçois une notification quand Anaïs te répond' + (resPushLiveOk() ? ', le matin de ton Pilates live et 1 h avant' : '') + (window.avtNotifHtml ? ', et du 1er au 24 décembre ta case du calendrier de l\'Avent' : '') + '. Aucun message promotionnel, et jamais le contenu de tes messages. Tu peux tout couper quand tu veux.</p>' + body + (RES_PUSH_MSG ? '<p class="card-hint" style="margin:10px 0 0">' + RES_PUSH_MSG + '</p>' : '') + resPushHelpHtml();
 }
 function resPushEnable() {
   if (!(RES_CODE && resDB)) { RES_PUSH_MSG = 'Ouvre ton espace avec ton lien personnel pour activer les notifications.'; return resPushRender(); }
@@ -2130,8 +2156,8 @@ function resPushEnable() {
     .then(function(tok) {
       if (!tok) throw new Error('no token');
       try { localStorage.setItem(resPushKey('tok'), tok); localStorage.setItem(resPushKey('on'), '1'); } catch (e) {}
-      return resDB.ref(resPushPath(tok)).set({ t: tok, at: firebase.database.ServerValue.TIMESTAMP, ua: String(navigator.userAgent || '').slice(0, 90), remind: false, avent: (window.avtNotifOn ? avtNotifOn() : true) });
-    }).then(function() { resPushFlag(true); resPushForeground(); RES_PUSH_MSG = '✅ Notifications activées.'; resPushRender(); })
+      return resDB.ref(resPushPath(tok)).set({ t: tok, at: firebase.database.ServerValue.TIMESTAMP, ua: String(navigator.userAgent || '').slice(0, 90), remind: false, avent: (window.avtNotifOn ? avtNotifOn() : true), live: resPushLiveOk(), ev: resPushEvOn() });
+    }).then(function() { resPushFlag(true); resPushForeground(); RES_PUSH_PROF = JSON.stringify({ live: resPushLiveOk(), ev: resPushEvOn() }); RES_PUSH_MSG = '✅ Notifications activées.'; resPushRender(); })
     .catch(function(e) { if (e === 'denied') return; RES_PUSH_MSG = '⚠️ Activation impossible pour le moment. Réessaie dans un instant.'; resPushRender(); });
 }
 function resPushDisable() {
