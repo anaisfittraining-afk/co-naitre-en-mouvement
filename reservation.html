@@ -394,7 +394,7 @@ body { background: transparent !important; }
     <div class="card-header"><span class="accent">🕊️</span><h2>Rituel de libération</h2></div>
     <div class="card-body">
       <img alt="Rituel de libération" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" id="ritImg" style="display:block;width:100%;max-width:340px;height:auto;margin:0 auto 12px;border-radius:14px">
-      <p class="card-hint">Un temps guidé avec Anaïs pour déposer ce qui te pèse, desserrer ce qui te retient et repartir plus légère. Tu fais ta demande et tu règles en ligne (80 €) : Anaïs te recontacte ensuite pour fixer la date ensemble. Le rituel peut durer plusieurs heures.</p>
+      <p class="card-hint">Un temps guidé avec Anaïs pour déposer ce qui te pèse, desserrer ce qui te retient et repartir plus légère. Tu fais ta demande et tu règles en ligne (<span id="ritPrix">80 €</span>) : Anaïs te recontacte ensuite pour fixer la date ensemble. Le rituel peut durer plusieurs heures.</p>
       <a class="btn-confirm" style="display:block;text-align:center;text-decoration:none" href="tunnel.html?f=rituel" target="_blank" rel="noopener">Demander mon rituel</a>
     </div>
   </div>
@@ -2823,6 +2823,7 @@ resInit();
     var pc = el('parCard'); if (pc && !LIVE) pc.style.display = '';
     if (LIVE) { var rc = el('replaysCard'); if (rc) rc.style.display = 'none'; }
     var ri = el('ritImg'); if (ri) ri.src = RIT_IMG;
+    var rp = el('ritPrix'); if (rp && new Date() >= new Date(2027, 0, 1)) rp.textContent = '96 €'; // nouveau tarif au 01/01/2027
     var nav = document.createElement('nav'); nav.className = 'rv-nav'; nav.id = 'rvNav';
     nav.innerHTML = NAV.map(function(n) { return '<button data-v="' + n[0] + '"' + (n[3] ? ' data-own="1"' : '') + ' onclick="rvGo(\'' + n[0] + '\')"><i class="rv-nic"><img alt="" src="' + n[2] + '"></i>' + n[1] + '</button>'; }).join('');
     document.body.appendChild(nav);
@@ -2934,7 +2935,7 @@ document.addEventListener('keydown', function(e) { if (e.key === 'Escape') xvClo
 (function () {
   var m = /[?&](?:client|code)=(essai_[a-z0-9]+)/i.exec(location.search); if (!m) return;
   var ID = m[1].toLowerCase(), LSK = 'essai_fin_' + ID, NOM = 'co-NAÎTRE en mouvement', RETOUR = 'https://anaisfittraining-afk.github.io/co-naitre-en-mouvement/avent.html';
-  var fin = 0, ov = null, pill = null, db = null, tick = null, CH = '', LSC = 'essai_ch_' + ID, BILAN = 'https://anaisfittraining-afk.github.io/co-naitre-en-mouvement/tunnel.html?f=bilan&challenge=1&resa=1&l='; var TRIO = 'https://anaisfittraining-afk.github.io/co-naitre-en-mouvement/tunnel.html?f=applis3&l=';   // 🧩 fin du challenge → abonnement 3 applis (109 €/mois 1 an ou 149 €/mois 4 mois)
+  var fin = 0, ov = null, pill = null, db = null, tick = null, CH = '', LSC = 'essai_ch_' + ID, BILAN = 'https://anaisfittraining-afk.github.io/co-naitre-en-mouvement/tunnel.html?f=bilan&challenge=1&resa=1&l='; var TRIO = 'https://anaisfittraining-afk.github.io/co-naitre-en-mouvement/tunnel.html?f=applis3&l=';   // 🧩 fin du challenge → abonnement 3 applis (129 €/mois 1 an ou 179 €/mois 4 mois depuis le 01/01/2027 ; avant : 109 et 149 €)
   var APPK = NOM === 'co-NAÎTRE' ? 'conaitre' : (NOM === 'co-NAÎTRE son foyer' ? 'foyer' : 'mouvement'), LSO = 'essai_open_' + ID, sheet = null, inited = false;
   try { fin = parseInt(localStorage.getItem(LSK) || '0', 10) || 0; CH = localStorage.getItem(LSC) || ''; } catch (e) {}   // CH = identifiant de la fiche prospecte quand l'accès vient du « Challenge 21 jours »
   function overlay(titre, txt, withBtn) {
@@ -2988,7 +2989,7 @@ document.addEventListener('keydown', function(e) { if (e.key === 'Escape') xvClo
   }
   function judge() {
     if (!fin) return;
-    if (Date.now() >= fin) { if (pill) { pill.remove(); pill = null; } if (CH) overlay('Tes 21 jours sont terminés', 'Merci d’avoir testé ' + NOM + ' ! Pour garder tout ce que tu as commencé, continue avec les 3 applis co-NAÎTRE (Mon espace, foyer et en mouvement), dès 109 € par mois.', true); else overlay('Ton essai est terminé', 'Merci d’avoir testé ' + NOM + ' ! Retrouve dans ton calendrier comment continuer avec Anaïs.', true); }
+    if (Date.now() >= fin) { if (pill) { pill.remove(); pill = null; } if (CH) overlay('Tes 21 jours sont terminés', 'Merci d’avoir testé ' + NOM + ' ! Pour garder tout ce que tu as commencé, continue avec les 3 applis co-NAÎTRE (Mon espace, foyer et en mouvement), dès ' + (new Date() >= new Date(2027, 0, 1) ? '129' : '109') + ' € par mois.', true); else overlay('Ton essai est terminé', 'Merci d’avoir testé ' + NOM + ' ! Retrouve dans ton calendrier comment continuer avec Anaïs.', true); }
     else { hideOverlay(); showPill(); }
   }
   function verify() {
