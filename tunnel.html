@@ -1117,7 +1117,7 @@ function eVente(keep){
      +ccBox()+'<div class="err" id="err"'+(ES.err?' style="display:block"':'')+'>'+esc(ES.err)+'</div><button class="btn" onclick="eVenteInfos()">'+(F.sansContrat?(((F.offres&&F.offres[ES.offre])||{}).lien?'Continuer vers le paiement':'Valider ma demande'):'Lire mon contrat')+'</button>'+(perso?'':'<button class="btn ghost" onclick="ES.step=\'offre\';eRender()">Retour</button>');
   }else{
     h+='<h2>Ton contrat</h2><p class="hint">Formule : <b>'+esc(o.label||'')+'</b> · '+esc(ePrix(o))+'</p>'
-     +'<p class="hint">Lis ton contrat, puis signe en bas de page'+(o.lien?'. Tu seras ensuite dirigée vers le paiement sécurisé.':'.')+'</p>'
+     +'<p class="hint">Lis ton contrat, puis signe en bas de page'+(o.lien?(/mois/.test(ePrix(o))?'. Tu régleras ensuite ton premier mois en ligne, en paiement sécurisé. Les mois suivants se règlent via Verified Trainer.':'. Tu seras ensuite dirigée vers le paiement sécurisé.'):'.')+'</p>'
      +'<iframe id="ctrFrame" title="Contrat" src="'+esc(eCtrUrl(ES.ctrCode))+'" style="width:100%;height:1100px;border:0;border-radius:12px;background:#fff"></iframe>'
      +'<div class="err" id="err"'+(ES.err?' style="display:block"':'')+'>'+esc(ES.err)+'</div>'
      +(ES.busy?'<p class="hint" style="text-align:center">Un instant…</p>':'')
